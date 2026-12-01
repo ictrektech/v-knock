@@ -35,7 +35,12 @@ Use `frpc knock serve-ssh SESSION_ID` for a single supervised session.
 The watcher only activates a session after the API marks it approved. The
 session restricts the developer key to its own loopback source address.
 Different developers can work concurrently and are disconnected
-independently. The watcher adds an expiry to each key and removes the key
+independently. For an established session, the watcher retries temporary
+control-plane failures for approximately eight seconds from the last successful
+heartbeat while the relay is available. An explicit cancellation or the
+authorized end time still stops access. A lost SSH transport can require
+reconnection even when control-plane retries succeed.
+The watcher adds an expiry to each key and removes the key
 when its proxy closes. The developer retains their private key. The VOS
 HTTPS endpoint on 1180 is forwarded through its own temporary relay port. The VOS login
 continues to apply and the browser validates the VOS endpoint certificate.

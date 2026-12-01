@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -29,6 +30,16 @@ import (
 )
 
 var knockSSHUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
+const (
+	knockSSHReadyWait = 20 * time.Second
+	// The current Knock server retires a ready session after 10 seconds
+	// without a heartbeat. Keep the client budget below that deadline.
+	knockSSHHeartbeatGrace = 8 * time.Second
+	knockSSHProbeTimeout   = 2 * time.Second
+)
+
+var errKnockSessionUnavailable = errors.New("support session is no longer available")
 
 type approvedSSH struct {
 	ID              string     `json:"id"`
@@ -71,7 +82,7 @@ func readSSHSession(ctx context.Context, id string) (approvedSSH, error) {
 			return session, nil
 		}
 	}
-	return approvedSSH{}, errors.New("support session is no longer available")
+	return approvedSSH{}, errKnockSessionUnavailable
 }
 
 func serveKnockSSH(parent context.Context, id string) error {
@@ -208,7 +219,7 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
 	started := time.Now()
-	ready := false
+	var lastHeartbeat time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -216,46 +227,75 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 		case <-done:
 			return nil
 		case <-poll.C:
-			current, err := readSSHSession(ctx, session.ID)
-			if err == nil && (current.State == "approved" || current.State == "ready") {
-				port := knockProxyPort(service, name)
-				webPort := knockProxyPort(service, name+"-web")
-				running := port != 0 && webPort != 0
-				if running && !ready {
-					for _, address := range []netip.AddrPort{target, webTarget} {
-						conn, dialErr := net.DialTimeout("tcp", address.String(), time.Second)
-						if dialErr != nil {
-							err = dialErr
-							break
-						}
-						conn.Close()
-					}
-				}
-				if err == nil && running {
-					endpoint := map[string]any{"port": port, "user": user, "web_port": webPort}
-					if len(users) != 0 {
-						endpoint["users"] = users
-					}
-					if host != "" {
-						endpoint["host"] = host
-					}
-					body, _ := json.Marshal(endpoint)
-					err = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/ssh-ready", bytes.NewReader(body), io.Discard)
-					ready = err == nil
-				}
-				if err == nil && (running || (!ready && time.Since(started) < 20*time.Second)) {
-					continue
-				}
-				if err == nil {
-					err = errors.New("SSH proxy is not running")
+			probe, cancel := context.WithTimeout(ctx, knockSSHProbeTimeout)
+			port := knockProxyPort(service, name)
+			webPort := knockProxyPort(service, name+"-web")
+			running := port != 0 && webPort != 0
+			var err error
+			if running {
+				err = pulseKnockSSH(probe, session.ID, user, users, host, port, webPort, target, webTarget, lastHeartbeat.IsZero())
+			} else {
+				// Keep checking for cancellation while FRP is reconnecting.
+				var current approvedSSH
+				current, err = readSSHSession(probe, session.ID)
+				if err == nil && current.State != "approved" && current.State != "ready" {
+					err = errKnockSessionUnavailable
 				}
 			}
-			if err == nil {
+			cancel()
+			if ctx.Err() != nil || errors.Is(err, errKnockSessionUnavailable) {
 				return nil
+			}
+			now := time.Now()
+			if running && err == nil {
+				lastHeartbeat = now
+				continue
+			}
+			if canRetryKnockSSH(now, started, lastHeartbeat, err) {
+				continue
+			}
+			if err == nil {
+				err = errors.New("SSH proxy is not running")
 			}
 			return err
 		}
 	}
+}
+
+func pulseKnockSSH(ctx context.Context, id, user string, users []string, host string, port, webPort int, target, webTarget netip.AddrPort, first bool) error {
+	if first {
+		dialer := &net.Dialer{Timeout: time.Second}
+		for _, address := range []netip.AddrPort{target, webTarget} {
+			conn, err := dialer.DialContext(ctx, "tcp", address.String())
+			if err != nil {
+				return err
+			}
+			conn.Close()
+		}
+	}
+	endpoint := map[string]any{"port": port, "user": user, "web_port": webPort}
+	if len(users) != 0 {
+		endpoint["users"] = users
+	}
+	if host != "" {
+		endpoint["host"] = host
+	}
+	body, _ := json.Marshal(endpoint)
+	// A successful heartbeat also confirms that the session is still authorized.
+	return knockRequest(ctx, "POST", sessionsPath+"/"+id+"/ssh-ready", bytes.NewReader(body), io.Discard)
+}
+
+func canRetryKnockSSH(now, started, lastHeartbeat time.Time, err error) bool {
+	var rejected knockStatusError
+	if errors.Is(err, errKnockSessionUnavailable) ||
+		(errors.As(err, &rejected) && rejected != http.StatusRequestTimeout &&
+			rejected != http.StatusTooManyRequests && rejected < 500) {
+		return false
+	}
+	if lastHeartbeat.IsZero() {
+		return now.Sub(started) < knockSSHReadyWait
+	}
+	return now.Sub(lastHeartbeat) < knockSSHHeartbeatGrace
 }
 
 func knockWatchSSHCommand() *cobra.Command {
