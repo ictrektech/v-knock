@@ -41,12 +41,14 @@ Keep access to the relay range limited to the intended operators.
 ## Provisioning
 
 The installer supplies `KNOCK_API_URL` or `KNOCK_API_URL_FILE` (HTTPS, loopback HTTP for tests),
-`KNOCK_DEVICE_TOKEN` or `KNOCK_DEVICE_TOKEN_FILE` through the runtime secret mechanism, and
+`KNOCK_DEVICE_TOKEN` or `KNOCK_DEVICE_TOKEN_FILE` through the runtime secret mechanism,
+optional `KNOCK_API_CA_FILE` for an operator-managed CA (the container path
+is `/state/control-ca.pem`), and
 `KNOCK_RELAY_CONFIG_FILE` as a protected file in FRP's client configuration
 format. This file sets the relay hostname and port, relay credentials and TLS
 policy. `-c` is a development fallback when no managed relay file is set.
-Use a managed hostname or update the protected configuration to move the
-default relay. New sessions pick up the new configuration. The build and
+Use an HTTPS hostname or IP with a matching certificate. Update the protected
+configuration to move the default relay. New sessions pick up the new configuration. The build and
 release artifacts contain no live relay token.
 
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH

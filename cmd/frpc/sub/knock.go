@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -109,9 +108,9 @@ func knockRequest(ctx context.Context, method, path string, body io.Reader, outp
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client := &http.Client{
-		Timeout:       5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	client, err := loadKnockHTTP()
+	if err != nil {
+		return err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
