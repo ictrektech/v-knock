@@ -140,6 +140,8 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/history" && r.Method == http.MethodGet:
 		a.localHistory(w)
+	case path == "/device" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]string{"uuid": a.deviceUUID})
 	case path == "/relay":
 		a.relaySettings(w, r)
 	case path == "/sessions" && r.Method == http.MethodGet:
@@ -151,7 +153,7 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.sessionRequest(w, r, "/start-ssh", http.MaxBytesReader(w, r.Body, 1024))
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/sessions/"):
 		id, action, ok := strings.Cut(strings.TrimPrefix(path, "/sessions/"), "/")
-		if !ok || !knockSessionID.MatchString(id) || (action != "approve-ssh" && action != "deny" && action != "end") {
+		if !ok || !knockSessionID.MatchString(id) || (action != "approve-ssh" && action != "deny" && action != "end" && action != "received") {
 			appError(w, http.StatusNotFound, "not_found")
 			return
 		}

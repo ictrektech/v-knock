@@ -7,6 +7,7 @@ const tr = (cn, en) => locale === 'zh-CN' ? cn : en;
 
 const strings = {
   title: ['远程协助', 'Remote support'], intro: ['发起限时协助，或处理开发者提出的接入请求。', 'Request timed support or review a developer’s offer.'],
+  'uuid-label': ['本机 UUID', 'Device UUID'],
   'incoming-title': ['待批准','Awaiting approval'], 'start-title': ['请求开发者协助','Request support'],
   'start-button': ['发起协助','Request support'], 'history-title': ['本机协助记录','Support history on this device'],
   'advanced-title': ['高级设置','Advanced settings'], 'server-label': ['新中继地址','New relay address'],
@@ -250,6 +251,28 @@ function render() {
     if (button.dataset.sessionAction === focus && !button.disabled) button.focus({preventScroll:true});
   });
 }
+async function loadDeviceIdentity() {
+  try {
+    const {uuid} = await api('device');
+    if (!uuid) return;
+    byID('device-uuid').textContent = uuid;
+    byID('device-identity').hidden = false;
+  } catch {
+    // The normal session refresh reports connection or sign-in problems.
+  }
+}
+
+const acknowledgingOffers = new Set();
+function acknowledgeOffers() {
+  for (const item of sessions) {
+    if (item.initiator !== 'developer' || item.state !== 'requested' ||
+        item.received_at || acknowledgingOffers.has(item.id)) continue;
+    acknowledgingOffers.add(item.id);
+    void api('sessions/' + item.id + '/received','POST')
+      .catch(() => {})
+      .finally(() => acknowledgingOffers.delete(item.id));
+  }
+}
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
@@ -274,6 +297,7 @@ async function refresh() {
       renderedSessions = signature;
       render();
     }
+    if (!offline) acknowledgeOffers();
     if (!actionNotice) setNotice(offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined);
   } catch(err) { setNotice(err); }
   finally { refreshing=false; }
@@ -323,5 +347,6 @@ byID('relay').addEventListener('submit',event=>{
 byID('relay-reset').addEventListener('click',()=>void act('relay',()=>api('relay','DELETE')));
 renderLanguage();
 void syncVosLocale();
+void loadDeviceIdentity();
 void refresh();
 setInterval(refresh,4000);

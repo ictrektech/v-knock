@@ -76,3 +76,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
   .queues { gap: 12px; }
   .secondary-panels { gap: 0; }
 }
+
+#device-identity { font-size: .82rem; overflow-wrap: anywhere; }
+#device-identity code { user-select: text; }

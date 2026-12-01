@@ -88,9 +88,9 @@ and successful responses are unchanged. HTTP 503 with
 `{"error":"support_host_not_ready"}` means the host check failed and the action
 was never sent to the control server. Check the host agent and local setup before retrying. VOS app storage keeps `/state/device-uuid`. The app creates a version-4 UUID on
 first install or an upgrade with a missing UUID. An existing UUID is reused.
-The host service reports it with the enrolled device token so the server can
+The VOS page displays the local UUID. The authenticated application endpoint `GET /app/com.ictrek.v-knock/api/knock/device` returns HTTP 200 with `{"uuid":"..."}`. The host service reports it with the enrolled device token so the server can
 display it alongside the device’s existing nicknames and support history.
-A failed identity report returns HTTP 503 and
+When the VOS page loads a pending developer offer, it posts to `/app/com.ictrek.v-knock/api/knock/sessions/{id}/received` with an empty body. This records receipt without approving the offer. A failed identity report returns HTTP 503 and
 `{"error":"support_device_identity_unavailable"}` before start or approval.
 
 The deployment installer runs from its release file once and stores the
