@@ -1,9 +1,73 @@
 #!/usr/bin/env bash
 # Run on the VOS host as root after installing V-Knock. Provisioning JSON comes
-# over stdin. Registration and relay credentials stay in the VOS runtime tmpfs.
+# over stdin during deployment. The root-only enrollment is reused at boot.
 set -euo pipefail
 
 [[ $(id -u) == 0 ]] || { echo "V-Knock host provisioning requires root" >&2; exit 1; }
+
+config_dir=/etc/vos-knock
+enrollment=$config_dir/enrollment.json
+installed=/usr/local/libexec/vos-knock/install_host.sh
+unit=/etc/systemd/system/vos-knock-host.service
+if [[ ${1:-} == --restore && $# == 1 ]]; then
+    [[ -f "$enrollment" && ! -L "$enrollment" && $(stat -c "%u:%a" "$enrollment") == 0:600 ]]
+    exec < "$enrollment"
+elif [[ $# == 0 ]]; then
+    source_path=${BASH_SOURCE[0]:-}
+    [[ -f "$source_path" ]] || { echo "Run the V-Knock release installer from its file" >&2; exit 1; }
+    install -d -m 0700 "$config_dir" "$(dirname "$installed")"
+    python3 -c '
+import base64, json, os, pathlib, sys, tempfile
+from urllib.parse import urlsplit
+
+record = json.load(sys.stdin)
+assert set(record) == {"control_url", "control_ca", "device_token", "config_key"}
+url = urlsplit(record["control_url"])
+assert url.scheme == "https" and url.hostname and not url.username
+assert len(record["device_token"]) >= 32 and not any(c.isspace() for c in record["device_token"])
+assert len(base64.b64decode(record["config_key"], validate=True)) == 32
+assert "BEGIN CERTIFICATE" in record["control_ca"]
+path = pathlib.Path(sys.argv[1])
+with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
+    json.dump(record, temp)
+    temporary = pathlib.Path(temp.name)
+    temp.flush()
+    os.fsync(temp.fileno())
+temporary.replace(path)
+' "$enrollment"
+    install -m 0750 "$source_path" "$installed.next"
+    mv -f "$installed.next" "$installed"
+    cat > "$unit.next" <<'UNIT'
+[Unit]
+Description=Restore V-Knock support after VOS host startup
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+ConditionPathExists=/etc/vos-knock/enrollment.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/vos-knock/install_host.sh --restore
+ExecStop=-/usr/bin/systemctl stop vos-knock-watcher.service vos-knock-sshd.service
+Restart=on-failure
+RestartSec=12s
+TimeoutStartSec=45s
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    chmod 0644 "$unit.next"
+    mv -f "$unit.next" "$unit"
+    systemctl daemon-reload
+    systemctl enable vos-knock-host.service >/dev/null 2>&1
+    systemctl restart vos-knock-host.service
+    echo "V-Knock host agent running for vos_support"
+    exit 0
+else
+    echo "Usage: v-knock-host-install.sh" >&2
+    exit 1
+fi
 runtime=/run/vos/apps/com.ictrek.v-knock
 managed=$runtime/managed
 ssh_runtime=/run/v-knock-ssh
@@ -37,9 +101,9 @@ else
     trap - EXIT
 fi
 
-container=$(docker ps --filter label=com.docker.compose.service=v-knock-amd --filter status=running --format '{{.ID}}')
+container=$(docker ps --filter label=io.vos.platform.managed=true --filter label=com.docker.compose.service=v-knock-amd --filter status=running --format '{{.ID}}')
 if [[ -z "$container" ]]; then
-    container=$(docker ps --filter label=com.docker.compose.service=v-knock-arm --filter status=running --format '{{.ID}}')
+    container=$(docker ps --filter label=io.vos.platform.managed=true --filter label=com.docker.compose.service=v-knock-arm --filter status=running --format '{{.ID}}')
 fi
 [[ -n "$container" && "$container" != *$'\n'* ]] || { echo "Expected one running V-Knock instance" >&2; exit 1; }
 install -d -m 0700 "$managed"
@@ -63,6 +127,7 @@ for name, key in (("control-url", "control_url"), ("device-token", "device_token
 ' "$managed"
 docker cp "$container:/usr/bin/frpc" "$managed/frpc"
 chmod 0700 "$managed/frpc"
+docker exec "$container" /usr/bin/frpc knock register-device >/dev/null
 [[ $("$managed/frpc" knock ssh-users) == "$account" ]]
 
 [[ ! -L "$ssh_runtime" ]] || exit 1

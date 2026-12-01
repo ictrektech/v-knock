@@ -133,6 +133,9 @@ async function api(path, method='GET', body) {
     body:body && JSON.stringify(body),signal:AbortSignal.timeout(9000)});
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
+    if (result.error === 'support_device_identity_unavailable') {
+      throw new UiError('设备登记暂时无法验证，请联系部署管理员。','The device registration could not be verified. Contact your deployment administrator.');
+    }
     if (result.error === 'support_host_not_ready') {
       throw new UiError('宿主机协助环境检查失败。请联系部署管理员检查宿主机代理、vos_support 权限和本机服务。','Host preflight failed. Ask your deployment administrator to check the host agent, vos_support permissions, and local services.');
     }

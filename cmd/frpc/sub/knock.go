@@ -43,6 +43,8 @@ func init() {
 		knockAccountsCommand(),
 		knockRelayCommand(),
 		knockAppCommand(),
+		knockDeviceUUIDCommand(),
+		knockRegisterDeviceCommand(),
 	)
 	rootCmd.AddCommand(knock)
 }

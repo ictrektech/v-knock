@@ -47,7 +47,14 @@ func knockAppCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			handler := &knockApp{userinfo: userinfo.String(), preflight: os.Getenv(knockPreflightEnv), historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
+			deviceUUID := ""
+			if path := os.Getenv(knockUUIDFileEnv); path != "" {
+				deviceUUID, err = ensureKnockDeviceUUID(path)
+				if err != nil {
+					return err
+				}
+			}
+			handler := &knockApp{userinfo: userinfo.String(), preflight: os.Getenv(knockPreflightEnv), deviceUUID: deviceUUID, historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
 				Timeout:       4 * time.Second,
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}}
@@ -78,6 +85,7 @@ type knockApp struct {
 	historyFile string
 	historyMu   sync.Mutex
 	preflight   string
+	deviceUUID  string
 }
 
 func (a *knockApp) checkAdmin(r *http.Request) bool {
@@ -137,8 +145,7 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/sessions" && r.Method == http.MethodGet:
 		a.sessionRequest(w, r, "", nil)
 	case path == "/sessions/start-ssh" && r.Method == http.MethodPost:
-		if !verifyKnockHost(r.Context(), a.preflight) {
-			appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
+		if !a.prepareSupport(w, r) {
 			return
 		}
 		a.sessionRequest(w, r, "/start-ssh", http.MaxBytesReader(w, r.Body, 1024))
@@ -148,14 +155,25 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			appError(w, http.StatusNotFound, "not_found")
 			return
 		}
-		if action == "approve-ssh" && !verifyKnockHost(r.Context(), a.preflight) {
-			appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
+		if action == "approve-ssh" && !a.prepareSupport(w, r) {
 			return
 		}
 		a.sessionRequest(w, r, "/"+id+"/"+action, nil)
 	default:
 		appError(w, http.StatusNotFound, "not_found")
 	}
+}
+
+func (a *knockApp) prepareSupport(w http.ResponseWriter, r *http.Request) bool {
+	if !verifyKnockHost(r.Context(), a.preflight) {
+		appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
+		return false
+	}
+	if err := reportKnockDeviceUUID(r.Context(), a.deviceUUID); err != nil {
+		appError(w, http.StatusServiceUnavailable, "support_device_identity_unavailable")
+		return false
+	}
+	return true
 }
 
 func (a *knockApp) sessionRequest(w http.ResponseWriter, r *http.Request, path string, body io.Reader) {

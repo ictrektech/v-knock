@@ -83,8 +83,18 @@ The existing authenticated `POST /app/com.ictrek.v-knock/api/knock/sessions/star
 and `POST /app/com.ictrek.v-knock/api/knock/sessions/{id}/approve-ssh` request bodies
 and successful responses are unchanged. HTTP 503 with
 `{"error":"support_host_not_ready"}` means the host check failed and the action
-was never sent to the control server. Check the host agent and local setup before retrying. The enrollment files, host key and
-services are in runtime storage and require provisioning again after reboot.
+was never sent to the control server. Check the host agent and local setup before retrying. VOS app storage keeps `/state/device-uuid`. The app creates a version-4 UUID on
+first install or an upgrade with a missing UUID. An existing UUID is reused.
+The host service reports it with the enrolled device token so the server can
+display it alongside the device’s existing nicknames and support history.
+A failed identity report returns HTTP 503 and
+`{"error":"support_device_identity_unavailable"}` before start or approval.
+
+The deployment installer runs from its release file once and stores the
+enrollment in the host's root-only system configuration. It enables
+`vos-knock-host.service`, which waits for VOS and restores the device watcher
+and dedicated SSH listener after the VOS host boots. The customer uses the
+normal VOS app workflow after startup.
 
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH
 listener. Prefer port 22 when the dedicated listener can bind that port.
