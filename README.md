@@ -69,3 +69,5 @@ on the device.
 GitHub Actions uses `FRPS_CONFIG` and `KNOCK_CONFIG_KEY` to seal relay defaults. VOS must supply the matching runtime key. See [Deployment and API](V-KNOCK.md) for device enrollment and watcher requirements.
 
 Finished sessions are saved on the device in the VOS app data volume for access across upgrades and when the support service is unreachable.
+
+Managed hosts authorize the dedicated `vos_support` account with a temporary SSH public key, then remove it at session end. The GitHub release includes the host provisioning script.

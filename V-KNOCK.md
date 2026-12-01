@@ -66,6 +66,17 @@ Device enrollment and the host-side watcher are separate prerequisites.
 The GitHub Secret is available to the workflow and must be distributed to
 VOS through the deployment system to make fresh installations ready for support.
 
+For a managed host, the GitHub release includes `v-knock-host-install.sh`.
+After VOS installs the app, the deployment operator runs the script on the
+host as root and provides the device enrollment fields on stdin.
+The JSON fields are `control_url` (HTTPS URL), `control_ca` (PEM), `device_token`
+and `config_key` (Base64-encoded relay key). The script creates the locked
+`vos_support` account, verifies noninteractive sudo and launches a
+key-only loopback listener and the watcher. The developer uses `sudo docker`
+for Docker operations. Authorizing a session grants administrator access.
+The session key is revoked at the end. The enrollment files, host key and
+services are in runtime storage and require provisioning again after reboot.
+
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH
 listener. Prefer port 22 when the dedicated listener can bind that port.
 Set `KNOCK_SSH_USER` to an existing, authorized non-root Linux account on the device.

@@ -4,14 +4,14 @@ x-v-knock: &v-knock
   environment:
     KNOCK_APP_LISTEN: "0.0.0.0:8096"
     KNOCK_VOS_USERINFO: "http://${VOS_HOST_GW_IP}:${VOS_API_GW_PORT_INTERNAL:-1182}/v1000/oauth2/userinfo"
-    KNOCK_API_URL_FILE: /state/control-url
-    KNOCK_API_CA_FILE: /state/control-ca.pem
-    KNOCK_DEVICE_TOKEN_FILE: /state/device-token
+    KNOCK_API_URL_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/control-url
+    KNOCK_API_CA_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/control-ca.pem
+    KNOCK_DEVICE_TOKEN_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/device-token
     KNOCK_RELAY_CONFIG_FILE: /state/relay.toml
     KNOCK_RELAY_OVERRIDE_FILE: /state/relay-override.json
     KNOCK_HISTORY_FILE: /state/history.json
     KNOCK_ENCRYPTED_RELAY_CONFIG: "__KNOCK_ENCRYPTED_RELAY_CONFIG__"
-    KNOCK_CONFIG_KEY_FILE: /var/run/vos/apps/com.ictrek.v-knock/config-key
+    KNOCK_CONFIG_KEY_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/config-key
   volumes:
     - ${VOS_APP_STORAGE_PATH}/data:/state
   read_only: true

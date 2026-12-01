@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
@@ -88,10 +87,15 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if err != nil || webTarget.Port() != 1180 {
 		return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
 	}
-	user, keyFile := os.Getenv("KNOCK_SSH_USER"), os.Getenv("KNOCK_SSH_KEY_FILE")
-	if !knockSSHUser.MatchString(user) || user == "root" ||
-		!filepath.IsAbs(keyFile) || filepath.Base(keyFile) != "knock_authorized_keys" {
-		return errors.New("configure a dedicated non-root user and an absolute knock_authorized_keys file")
+	accounts, managed, err := knockAccounts(parent)
+	if err != nil {
+		return err
+	}
+	var users []string
+	if managed {
+		for _, account := range accounts {
+			users = append(users, account.name)
+		}
 	}
 	relay, custom, err := loadKnockRelay()
 	if err != nil {
@@ -154,7 +158,7 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if session.Initiator == "developer" && session.AccessStartedAt == nil {
 		keyExpiry = configuredEnd
 	}
-	removeKey, err := installKnockKey(keyFile, id, session.PublicKey, keyExpiry, sourceIP)
+	removeKey, err := installKnockAccountKeys(accounts, id, session.PublicKey, keyExpiry, sourceIP)
 	if err != nil {
 		return err
 	}
@@ -177,7 +181,7 @@ func serveKnockSSH(parent context.Context, id string) error {
 		defer close(done)
 		relayError = service.Run(ctx)
 	}()
-	err = monitorKnockSSH(ctx, service, done, session, name, user, target, webTarget, host)
+	err = monitorKnockSSH(ctx, service, done, session, name, accounts[0].name, users, target, webTarget, host)
 	cancel()
 	closeBridge()
 	<-done
@@ -192,7 +196,7 @@ func serveKnockSSH(parent context.Context, id string) error {
 	return err
 }
 
-func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan struct{}, session approvedSSH, name string, user string, target, webTarget netip.AddrPort, host string) error {
+func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan struct{}, session approvedSSH, name string, user string, users []string, target, webTarget netip.AddrPort, host string) error {
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
 	started := time.Now()
@@ -221,6 +225,9 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 				}
 				if err == nil && running {
 					endpoint := map[string]any{"port": port, "user": user, "web_port": webPort}
+					if len(users) != 0 {
+						endpoint["users"] = users
+					}
 					if host != "" {
 						endpoint["host"] = host
 					}

@@ -88,7 +88,8 @@ jobs:
             git tag "$PUBLIC_TAG" "$GITHUB_SHA"
             git push origin "$PUBLIC_TAG"
           fi
-          gh release create "$PUBLIC_TAG" "ictrek.app/dist/v-knock_${VERSION}_pull.tar" \
+          cp ictrek.app/scripts/install_host.sh ictrek.app/dist/v-knock-host-install.sh
+          gh release create "$PUBLIC_TAG" "ictrek.app/dist/v-knock_${VERSION}_pull.tar" ictrek.app/dist/v-knock-host-install.sh \
             --verify-tag \
             --latest \
             --title "v${VERSION}" \

@@ -12,6 +12,7 @@ const strings = {
   'advanced-title': ['高级设置','Advanced settings'], 'server-label': ['新中继地址','New relay address'],
   'port-label': ['端口','Port'], 'relay-token-label': ['新中继令牌','New relay token'],
   'relay-save': ['保存新配置','Save replacement'], 'relay-reset': ['恢复默认','Restore default'],
+  'access-notice': ['协助期间将允许通过 vos_support 使用管理员权限。','During support, the vos_support SSH account has administrator privileges.'],
   'api-title': ['API 与使用说明','API and help'],
   'summary-incoming': ['待批准','Awaiting approval'], 'summary-active': ['未结束','Open sessions'],
   'active-title': ['当前协助','Open sessions'],
@@ -222,6 +223,7 @@ function render() {
           actions.append(button);
         };
         if (name === 'incoming') {
+          item.append(make('p',tr('批准后允许通过 vos_support 使用管理员权限。','Approval grants administrator access through vos_support.')));
           add(tr('批准','Approve'),'approve-ssh');
           add(tr('拒绝','Decline'),'deny','danger');
         } else add(tr('结束协助','End support'),'end','secondary');

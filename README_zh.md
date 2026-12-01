@@ -55,3 +55,5 @@ V-Knock 0.0.5 显示多条待批准请求、当前协助和分钟／小时选择
 GitHub Actions 通过 `FRPS_CONFIG` 和 `KNOCK_CONFIG_KEY` 加密默认中继设置。运行时由 VOS 提供对应的密钥，设备登记和协助代理的要求见 [部署与 API](V-KNOCK.md)。
 
 已结束的会话保存在 VOS 管理的本机应用数据卷中。正常升级保留历史，协助服务暂时离线时也能查看已保存的记录。
+
+受管主机使用专用 `vos_support` 账号，会话结束后撤销该会话的 SSH 公钥。GitHub Release 附带宿主机配置脚本。
