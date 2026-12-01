@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import tarfile
 from pathlib import Path
 from urllib.parse import quote
@@ -72,7 +73,23 @@ def release_images():
     return images
 
 
-def build(output_dir, version, images):
+def encrypted_relay(required):
+    has_config = bool(os.environ.get("FRPS_CONFIG"))
+    has_key = bool(os.environ.get("KNOCK_CONFIG_KEY"))
+    if not has_config and not has_key and not required:
+        return b""
+    if not has_config or not has_key:
+        raise SystemExit("FRPS_CONFIG and KNOCK_CONFIG_KEY are required for an encrypted release")
+    script = Path(__file__).resolve().with_name("seal_relay.go")
+    result = subprocess.run(["go", "run", str(script)], cwd=script.parents[2],
+                            stdout=subprocess.PIPE, check=True)
+    envelope = result.stdout.strip()
+    if not re.fullmatch(rb"v1:[A-Za-z0-9+/]+", envelope):
+        raise SystemExit("Invalid encrypted relay envelope")
+    return envelope
+
+
+def build(output_dir, version, images, relay):
     source = Path(__file__).resolve().parents[1] / "src"
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit("Invalid package version")
@@ -84,6 +101,7 @@ def build(output_dir, version, images):
         if name != "icon.png":
             content = content.replace(b"__APP_VERSION__", version.encode())
             if name == "docker-compose.yml":
+                content = content.replace(b"__KNOCK_ENCRYPTED_RELAY_CONFIG__", relay)
                 for key, image in images.items():
                     content = content.replace(("${" + key + "}").encode(), image.encode())
                 if re.search(rb"\$\{[A-Z_]+_IMAGE\}", content):
@@ -130,12 +148,13 @@ def main():
     cli.add_argument("--version", default=os.environ.get("PACKAGE_VERSION", (package/"VERSION").read_text().strip()))
     cli.add_argument("--dev-amd-image")
     cli.add_argument("--dev-arm-image")
+    cli.add_argument("--require-encrypted-relay", action="store_true")
     args = cli.parse_args()
     if bool(args.dev_amd_image) != bool(args.dev_arm_image):
         cli.error("provide both development image locations or neither")
     images = (dict(zip(SHEETS, (args.dev_amd_image, args.dev_arm_image)))
               if args.dev_amd_image else release_images())
-    build(args.output, args.version, images)
+    build(args.output, args.version, images, encrypted_relay(args.require_encrypted_relay))
 
 
 if __name__ == "__main__":

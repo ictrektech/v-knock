@@ -51,6 +51,21 @@ Use an HTTPS hostname or IP with a matching certificate. Update the protected
 configuration to move the default relay. New sessions pick up the new configuration. The build and
 release artifacts contain no live relay token.
 
+The release workflow seals the FRP default settings from `FRPS_CONFIG` using
+the Base64-encoded 32-byte `KNOCK_CONFIG_KEY`. The public package carries only
+the authenticated ciphertext in `KNOCK_ENCRYPTED_RELAY_CONFIG`. Provide the
+matching key to the device via a VOS-managed runtime secret and point
+`KNOCK_CONFIG_KEY_FILE` at it. The watcher receives the same ciphertext and
+key-file path from the deployment runtime. The watcher decrypts into memory
+when preparing a session. It gives the resulting configuration directly to
+frpc and creates no plaintext default relay file. Existing deployments can
+still use a protected legacy relay file with an unsealed package. A custom
+relay override takes priority over the packaged default.
+
+Device enrollment and the host-side watcher are separate prerequisites.
+The GitHub Secret is available to the workflow and must be distributed to
+VOS through the deployment system to make fresh installations ready for support.
+
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH
 listener. Prefer port 22 when the dedicated listener can bind that port.
 Set `KNOCK_SSH_USER` to an existing, authorized non-root Linux account on the device.

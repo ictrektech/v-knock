@@ -40,12 +40,19 @@ jobs:
           pathlib.Path.home().joinpath(".feishu.components.json").write_text(json.dumps(values))
           PYCODE
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
       - name: Build pull-mode package
+        env:
+          FRPS_CONFIG: ${{ secrets.FRPS_CONFIG }}
+          KNOCK_CONFIG_KEY: ${{ secrets.KNOCK_CONFIG_KEY }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#vos-v-knock-v}"
           test "$(cat ictrek.app/VERSION)" = "$VERSION"
-          PACKAGE_VERSION="$VERSION" ./ictrek.app/scripts/package.sh --output ictrek.app/dist
+          PACKAGE_VERSION="$VERSION" ./ictrek.app/scripts/package.sh --output ictrek.app/dist --require-encrypted-relay
           test -f "ictrek.app/dist/v-knock_${VERSION}_pull.tar"
 
       - name: Create release notes

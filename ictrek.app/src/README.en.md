@@ -7,6 +7,7 @@ choose a work duration and request support. For an incoming offer, check
 the developer, pairing code and requested duration, then approve or decline.
 Several developers can work concurrently. Ending a session or reaching its
 deadline removes that session’s key and closes its two relay bindings.
+Incoming offers and open sessions have separate queues. Choose a 15, 30 or 60 minute preset or enter a custom duration. Finished sessions appear under **Support history on this device**.
 
 Operations provisions the default relay. Advanced settings only shows the
 active mode and accepts a new configuration or restores the default.

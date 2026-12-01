@@ -9,39 +9,66 @@
 </head>
 <body>
 <main>
-<header><h1 id="title">远程协助</h1><p id="intro">发起限时协助，或处理开发者提出的接入请求。</p></header>
-<p id="message" role="status"></p>
+<header class="page-header">
+  <div><h1 id="title">远程协助</h1><p id="intro">管理这台设备的限时访问。</p></div>
+  <div class="device-summary" id="device-summary" hidden>
+    <span><b id="incoming-count">0</b><span id="summary-incoming">待批准</span></span>
+    <span><b id="active-count">0</b><span id="summary-active">未结束</span></span>
+  </div>
+</header>
+<p id="message" role="status" hidden></p>
 <div id="content" hidden>
-<section class="panel">
-<h2 id="incoming-title">待批准</h2>
-<div id="incoming" aria-live="polite"></div>
-</section>
-<section class="panel">
-<h2 id="start-title">请求开发者协助</h2>
-<form id="start">
-<label><span id="duration-label">时长（分钟）</span><input id="duration" type="number" min="1" max="120" value="30" required></label>
-<button id="start-button">发起协助</button>
-</form>
-</section>
-<section class="panel">
-<h2 id="history-title">本机协助记录</h2>
-<div id="history" aria-live="polite"></div>
-</section>
-<details class="panel">
-<summary id="advanced-title">高级设置</summary>
-<p id="relay-mode"></p>
-<form id="relay">
-<label><span id="server-label">新中继地址</span><input id="host" required autocomplete="off"></label>
-<label><span id="port-label">端口</span><input id="port" type="number" min="1" max="65535" required></label>
-<label><span id="relay-token-label">新中继令牌</span><input id="relay-token" type="password" required autocomplete="new-password"></label>
-<button id="relay-save">保存新配置</button>
-<button type="button" id="relay-reset" class="secondary">恢复默认</button>
-</form>
-</details>
-<section class="panel">
-<h2 id="api-title">API 与使用说明</h2>
-<details><summary id="api-summary">展开说明</summary><p id="api-reference"></p></details>
-</section>
+  <div class="workspace">
+    <div class="queues">
+      <section class="panel board" aria-labelledby="incoming-title">
+        <h2 id="incoming-title">待批准</h2>
+        <div id="incoming" class="session-list" aria-live="polite"></div>
+      </section>
+      <section class="panel board" aria-labelledby="active-title">
+        <h2 id="active-title">当前协助</h2>
+        <div id="active" class="session-list" aria-live="polite"></div>
+      </section>
+    </div>
+    <section class="panel request" aria-labelledby="start-title">
+      <h2 id="start-title">请求开发者协助</h2>
+      <p id="start-help">选定工作时长后发起，开发者接单时开始计时。</p>
+      <form id="start">
+        <fieldset>
+          <legend id="duration-label">工作时长（分钟）</legend>
+          <div class="presets">
+            <button type="button" class="preset" data-duration="15" aria-pressed="false">15</button>
+            <button type="button" class="preset" data-duration="30" aria-pressed="true">30</button>
+            <button type="button" class="preset" data-duration="60" aria-pressed="false">60</button>
+          </div>
+          <label class="custom-duration"><span id="custom-duration-label">自定义（1–120）</span><input id="duration" type="number" min="1" max="120" value="30" required></label>
+        </fieldset>
+        <button id="start-button">发起协助</button>
+      </form>
+    </section>
+  </div>
+  <details class="panel disclosure">
+    <summary id="history-title">本机协助记录</summary>
+    <div id="history" class="session-list"></div>
+  </details>
+  <div class="secondary-panels">
+    <details class="panel disclosure">
+      <summary id="advanced-title">高级设置</summary>
+      <p id="relay-mode"></p>
+      <form id="relay">
+        <label><span id="server-label">新中继地址</span><input id="host" required autocomplete="off"></label>
+        <label><span id="port-label">端口</span><input id="port" type="number" min="1" max="65535" required></label>
+        <label><span id="relay-token-label">新中继令牌</span><input id="relay-token" type="password" required autocomplete="new-password"></label>
+        <div class="actions">
+          <button id="relay-save">保存新配置</button>
+          <button type="button" id="relay-reset" class="secondary">恢复默认</button>
+        </div>
+      </form>
+    </details>
+    <details class="panel disclosure">
+      <summary id="api-title">API 与使用说明</summary>
+      <p id="api-reference"></p>
+    </details>
+  </div>
 </div>
 </main>
 </body>

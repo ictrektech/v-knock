@@ -6,6 +6,7 @@ developer console and relay. V-Knock follows the ordinary VOS installation,
 enable, disable and upgrade flow and has no PGV dependency.
 
 The page uses the VOS display language and updates immediately when you switch between Chinese and English.
+Incoming offers and open sessions have separate queues. Choose a 15, 30 or 60 minute preset or enter a custom duration. Finished sessions appear under **Support history on this device**.
 
 [简体中文](README_zh.md) · [Operator and API reference](V-KNOCK.md)
 
@@ -22,7 +23,7 @@ V-Knock 0.0.2 with an incoming offer, the request form and an active session.
    A developer has 30 minutes to claim the request.
 3. Confirm the session ID and six-digit pairing code with the developer.
    The work timer starts when the developer submits their public key.
-4. Review progress under **Support history on this device**, or choose
+4. Review progress under **Open sessions**, or choose
    **End support** to terminate the selected session immediately.
 
 ## Respond to an incoming offer
@@ -64,3 +65,5 @@ on the device.
 4. Refresh the default source in VOS App Store and verify the app and its
    version by searching for **V-Knock**. The workflow can also publish a
    previously released version to the store.
+
+GitHub Actions uses `FRPS_CONFIG` and `KNOCK_CONFIG_KEY` to seal relay defaults. VOS must supply the matching runtime key. See [Deployment and API](V-KNOCK.md) for device enrollment and watcher requirements.

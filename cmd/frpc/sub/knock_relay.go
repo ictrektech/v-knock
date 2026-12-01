@@ -13,6 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/fatedier/frp/internal/knockconfig"
+	"github.com/fatedier/frp/pkg/config"
 	v1 "github.com/fatedier/frp/pkg/config/v1"
 )
 
@@ -131,4 +133,50 @@ func knockRelayFile() (string, bool, error) {
 		return path, false, nil
 	}
 	return cfgFile, false, nil
+}
+
+// loadKnockRelay passes encrypted defaults directly to frpc in memory.
+func loadKnockRelay() (*v1.ClientCommonConfig, bool, error) {
+	path, custom, err := knockRelayFile()
+	if err != nil {
+		return nil, false, err
+	}
+	sealed := os.Getenv("KNOCK_ENCRYPTED_RELAY_CONFIG")
+	if sealed != "" && !custom {
+		relay, err := openManagedRelay(sealed)
+		return relay, false, err
+	}
+	cfg, err := config.LoadClientConfigResult(path, strictConfigMode)
+	if err != nil {
+		return nil, custom, err
+	}
+	return cfg.Common, custom, nil
+}
+
+func openManagedRelay(sealed string) (*v1.ClientCommonConfig, error) {
+	keyPath := os.Getenv("KNOCK_CONFIG_KEY_FILE")
+	if !filepath.IsAbs(keyPath) {
+		return nil, errors.New("VOS runtime relay key is not configured")
+	}
+	file, err := os.Open(keyPath)
+	if err != nil {
+		return nil, errors.New("VOS runtime relay key is unavailable")
+	}
+	defer file.Close()
+	key, err := io.ReadAll(io.LimitReader(file, 129))
+	if err != nil || len(key) > 128 {
+		return nil, errors.New("cannot read the VOS runtime relay key")
+	}
+	relay, err := knockconfig.Open(sealed, string(key))
+	if err != nil {
+		return nil, err
+	}
+	if !validRelayHost(relay.Address) {
+		return nil, errors.New("invalid FRP relay address")
+	}
+	return &v1.ClientCommonConfig{
+		ServerAddr: relay.Address,
+		ServerPort: relay.Port,
+		Auth:       v1.AuthClientConfig{Method: v1.AuthMethodToken, Token: relay.Token},
+	}, nil
 }

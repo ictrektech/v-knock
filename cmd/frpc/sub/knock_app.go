@@ -33,6 +33,11 @@ func knockAppCommand() *cobra.Command {
 				(userinfo.Scheme != "http" && userinfo.Scheme != "https") || userinfo.User != nil {
 				return errors.New("configure the VOS OAuth2 userinfo endpoint")
 			}
+			if sealed := os.Getenv("KNOCK_ENCRYPTED_RELAY_CONFIG"); sealed != "" {
+				if _, err := openManagedRelay(sealed); err != nil {
+					cmd.PrintErrln("Knock relay: " + err.Error())
+				}
+			}
 			address := os.Getenv("KNOCK_APP_LISTEN")
 			if address == "" {
 				address = "127.0.0.1:8096"

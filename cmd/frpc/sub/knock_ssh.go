@@ -23,7 +23,6 @@ import (
 
 	"github.com/fatedier/frp/client"
 	"github.com/fatedier/frp/client/proxy"
-	"github.com/fatedier/frp/pkg/config"
 	"github.com/fatedier/frp/pkg/config/source"
 	v1 "github.com/fatedier/frp/pkg/config/v1"
 	"github.com/fatedier/frp/pkg/policy/security"
@@ -93,26 +92,22 @@ func serveKnockSSH(parent context.Context, id string) error {
 		!filepath.IsAbs(keyFile) || filepath.Base(keyFile) != "knock_authorized_keys" {
 		return errors.New("configure a dedicated non-root user and an absolute knock_authorized_keys file")
 	}
-	relayFile, custom, err := knockRelayFile()
-	if err != nil {
-		return err
-	}
-	cfg, err := config.LoadClientConfigResult(relayFile, strictConfigMode)
+	relay, custom, err := loadKnockRelay()
 	if err != nil {
 		return err
 	}
 	// Build a detached client that owns only this session's single proxy.
-	cfg.Common.WebServer.Port = 0
-	cfg.Common.MetricsServer.Port = 0
-	cfg.Common.Start = nil
-	cfg.Common.Store = v1.StoreConfig{}
-	cfg.Common.VirtualNet = v1.VirtualNetConfig{}
+	relay.WebServer.Port = 0
+	relay.MetricsServer.Port = 0
+	relay.Start = nil
+	relay.Store = v1.StoreConfig{}
+	relay.VirtualNet = v1.VirtualNetConfig{}
 	host := ""
 	if custom {
-		host = cfg.Common.ServerAddr
+		host = relay.ServerAddr
 	}
 	name := "knock-" + id
-	cfg.Common.ClientID = name
+	relay.ClientID = name
 	bridgeCtx, closeBridge := context.WithCancel(parent)
 	defer closeBridge()
 	digest := sha256.Sum256([]byte(id))
@@ -131,7 +126,7 @@ func serveKnockSSH(parent context.Context, id string) error {
 		return err
 	}
 	service, err := client.NewService(client.ServiceOptions{
-		Common:                 cfg.Common,
+		Common:                 relay,
 		ConfigSourceAggregator: source.NewAggregator(configSource),
 		UnsafeFeatures:         security.NewUnsafeFeatures(nil),
 	})
