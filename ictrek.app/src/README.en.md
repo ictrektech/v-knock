@@ -12,3 +12,5 @@ Incoming offers and open sessions have separate queues. Choose a 15, 30 or 60 mi
 Operations provisions the default relay. Advanced settings only shows the
 active mode and accepts a new configuration or restores the default.
 Open **API and help** in the app for its device API. The app requires no PGV.
+
+Finished sessions are saved on this device and retained across ordinary VOS upgrades.

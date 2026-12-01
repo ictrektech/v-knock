@@ -9,6 +9,7 @@ x-v-knock: &v-knock
     KNOCK_DEVICE_TOKEN_FILE: /state/device-token
     KNOCK_RELAY_CONFIG_FILE: /state/relay.toml
     KNOCK_RELAY_OVERRIDE_FILE: /state/relay-override.json
+    KNOCK_HISTORY_FILE: /state/history.json
     KNOCK_ENCRYPTED_RELAY_CONFIG: "__KNOCK_ENCRYPTED_RELAY_CONFIG__"
     KNOCK_CONFIG_KEY_FILE: /var/run/vos/apps/com.ictrek.v-knock/config-key
   volumes:

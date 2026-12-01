@@ -40,7 +40,11 @@
             <button type="button" class="preset" data-duration="30" aria-pressed="true">30</button>
             <button type="button" class="preset" data-duration="60" aria-pressed="false">60</button>
           </div>
-          <label class="custom-duration"><span id="custom-duration-label">自定义（1–120）</span><input id="duration" type="number" min="1" max="120" value="30" required></label>
+          <div class="custom-duration">
+            <label for="duration" id="custom-duration-label">自定义时长</label>
+            <input id="duration" type="number" min="0" step="any" value="30" required>
+            <select id="duration-unit" aria-label="时间单位"><option id="unit-min" value="min">分钟</option><option id="unit-hour" value="hour">小时</option></select>
+          </div>
         </fieldset>
         <button id="start-button">发起协助</button>
       </form>

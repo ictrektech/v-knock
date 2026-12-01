@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -131,8 +133,8 @@ func knockStartCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			duration, err := strconv.Atoi(args[0])
-			if err != nil || duration < 1 || duration > 120 {
-				return fmt.Errorf("duration must be 1 to 120 minutes")
+			if err != nil || duration < 1 || int64(duration) > math.MaxInt64/int64(time.Minute) {
+				return fmt.Errorf("duration must be a positive number of minutes in the supported time range")
 			}
 			body, _ := json.Marshal(map[string]int{"duration_minutes": duration})
 			return knockRequest(cmd.Context(), "POST", sessionsPath+"/start-ssh", bytes.NewReader(body), cmd.OutOrStdout())

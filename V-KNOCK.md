@@ -6,7 +6,7 @@ The normal `frpc -c frpc.toml` command retains the upstream relay behavior.
 
 ## Device operations
 
-- Customer starts support with a duration of 1–120 minutes. The authorization
+- Customer starts support with a work duration chosen in minutes or hours. The authorization
   starts when a developer claims the request with their public key. The
   claim window is 30 minutes from request creation.
 - A developer offers support with their public key and requested duration.
@@ -108,3 +108,22 @@ registers the device token on the control server.
 默认中继由部署方通过受保护的配置文件预置。更换默认服务器时更新受管地址
 或预置配置即可。高级设置的 CLI 只报告默认或自定义状态，保存与重置接口均
 不回显已有内容。运行环境和命令见上文。此组件无需 PGV。
+
+
+### Local VOS history
+
+The device keeps up to 200 terminal sessions in the normal VOS app data
+volume. A normal upgrade keeps this volume. The device archives completed
+sessions that it actually received and can still show them when the
+coordination service is unavailable. Records contain no public keys, relay
+endpoints, tokens, or passwords.
+
+VOS administrators call `GET /app/com.ictrek.v-knock/api/knock/history` with
+the same app OAuth Bearer token used for the session API. There are no
+query args or request body. A successful response is HTTP 200 with an
+array, newest first. Each entry has `id`, `pairing_code` (string),
+`state` (`ended`, `denied`, or `expired`), `duration_minutes` (integer),
+`created_at` (RFC 3339), and, if supplied, `developer_id` and `initiator`
+(`customer` or `developer`). An empty archive returns `[]`. HTTP 403
+`vos_admin_required` means the caller needs a VOS admin app token. HTTP 503
+`history_unavailable` means the local archive cannot be read.

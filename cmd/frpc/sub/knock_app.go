@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,7 +47,7 @@ func knockAppCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			handler := &knockApp{userinfo: userinfo.String(), client: &http.Client{
+			handler := &knockApp{userinfo: userinfo.String(), historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
 				Timeout:       4 * time.Second,
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}}
@@ -72,8 +73,10 @@ func knockAppCommand() *cobra.Command {
 }
 
 type knockApp struct {
-	userinfo string
-	client   *http.Client
+	userinfo    string
+	client      *http.Client
+	historyFile string
+	historyMu   sync.Mutex
 }
 
 func (a *knockApp) checkAdmin(r *http.Request) bool {
@@ -126,6 +129,8 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/knock")
 	switch {
+	case path == "/history" && r.Method == http.MethodGet:
+		a.localHistory(w)
 	case path == "/relay":
 		a.relaySettings(w, r)
 	case path == "/sessions" && r.Method == http.MethodGet:
@@ -155,6 +160,7 @@ func (a *knockApp) sessionRequest(w http.ResponseWriter, r *http.Request, path s
 		appError(w, http.StatusServiceUnavailable, "support_service_unavailable")
 		return
 	}
+	a.recordHistory(response.Bytes(), path == "")
 	_, _ = response.WriteTo(w)
 }
 

@@ -19,7 +19,7 @@ V-Knock 0.0.2 with an incoming offer, the request form and an active session.
 
 1. In the VOS app drawer, open **Remote Support** as a system or platform
    administrator.
-2. Select a work duration from 1 to 120 minutes and choose **Request support**.
+2. Select a work duration in minutes or hours and choose **Request support**.
    A developer has 30 minutes to claim the request.
 3. Confirm the session ID and six-digit pairing code with the developer.
    The work timer starts when the developer submits their public key.
@@ -67,3 +67,5 @@ on the device.
    previously released version to the store.
 
 GitHub Actions uses `FRPS_CONFIG` and `KNOCK_CONFIG_KEY` to seal relay defaults. VOS must supply the matching runtime key. See [Deployment and API](V-KNOCK.md) for device enrollment and watcher requirements.
+
+Finished sessions are saved on the device in the VOS app data volume for access across upgrades and when the support service is unreachable.

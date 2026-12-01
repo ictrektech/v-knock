@@ -40,8 +40,9 @@ legend, label { color: var(--muted); font-size: .87rem; }
 .preset[aria-pressed=true] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 650; }
 .custom-duration { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .custom-duration input { width: 5.2rem; }
-input, button { font: inherit; min-height: 41px; max-width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 7px 11px; }
-input { color: var(--ink); background: var(--surface); }
+.custom-duration { flex-wrap: wrap; }
+input, button, select { font: inherit; min-height: 41px; max-width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 7px 11px; }
+input, select { color: var(--ink); background: var(--surface); }
 button { cursor: pointer; color: light-dark(#fff, #142b24); background: var(--accent); border-color: var(--accent); }
 button:disabled { opacity: .55; cursor: wait; }
 button:hover:not(:disabled) { filter: brightness(.94); }

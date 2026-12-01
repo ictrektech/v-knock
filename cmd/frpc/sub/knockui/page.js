@@ -15,10 +15,11 @@ const strings = {
   'api-title': ['API 与使用说明','API and help'],
   'summary-incoming': ['待批准','Awaiting approval'], 'summary-active': ['未结束','Open sessions'],
   'active-title': ['当前协助','Open sessions'],
-  'duration-label': ['工作时长（分钟）','Work duration (minutes)'],
-  'custom-duration-label': ['自定义（1–120）','Custom (1–120)'],
+  'duration-label': ['工作时长','Work duration'],
+  'unit-min': ['分钟','Minutes'], 'unit-hour': ['小时','Hours'],
+  'custom-duration-label': ['自定义时长','Custom duration'],
   'start-help': ['选定工作时长后发起，开发者接单时开始计时。','Choose a work duration. The timer begins when a developer claims your request.'],
-  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、POST api/knock/sessions/start-ssh（duration_minutes 1–120）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, POST api/knock/sessions/start-ssh (duration_minutes 1–120), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
+  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、GET api/knock/history（本机已结束的记录）、POST api/knock/sessions/start-ssh（duration_minutes 为正整数分钟）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, GET api/knock/history (local completed sessions), POST api/knock/sessions/start-ssh (duration_minutes: positive whole minutes), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
 };
 const states = {
   pending: ['等待开发者接单','Waiting for a developer'], requested: ['等待您批准','Waiting for your approval'],
@@ -26,8 +27,13 @@ const states = {
   denied: ['已拒绝','Declined'], ended: ['已结束','Ended'], expired: ['已超时','Expired'],
 };
 let sessions = [];
+let history = [];
+let loaded = false;
+let historyLoaded = false;
+let offline = false;
 let token = '';
 let tokenExpiry = 0;
+let authorizing;
 let refreshing = false;
 const acting = new Set();
 let renderedSessions = '';
@@ -37,6 +43,7 @@ let notice;
 function renderLanguage() {
   document.documentElement.lang = locale;
   for (const [id, values] of Object.entries(strings)) byID(id).textContent = tr(...values);
+  byID('duration-unit').setAttribute('aria-label',tr('时间单位','Time unit'));
   byID('message').textContent = notice ? tr(...notice) : '';
   byID('message').hidden = !notice;
   if (relayMode !== undefined) {
@@ -90,6 +97,10 @@ function setNotice(error) {
 const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 async function authorize() {
   if (token && Date.now() < tokenExpiry) return token;
+  if (!authorizing) authorizing = authorizeWithVos().finally(() => { authorizing = undefined; });
+  return authorizing;
+}
+async function authorizeWithVos() {
   let oauth;
   for (let tryIndex = 0; tryIndex < 30 && !oauth; tryIndex++) {
     oauth = window.vos_platform?.api?.v1000?.oauth2;
@@ -128,6 +139,10 @@ async function api(path, method='GET', body) {
   return response.status === 204 ? undefined : response.json();
 }
 
+function formatDuration(minutes) {
+  if (minutes >= 60 && minutes % 60 === 0) return minutes / 60 + ' ' + tr('小时','h');
+  return minutes + ' ' + tr('分钟','min');
+}
 function make(tag,text) {
   const item = document.createElement(tag);
   item.textContent = text;
@@ -135,26 +150,30 @@ function make(tag,text) {
 }
 function active(session) { return ['pending','requested','approved','ready'].includes(session.state); }
 function render() {
+  const terminal = new Map(history.map(entry => [entry.id, entry]));
   const lists = {incoming: [], active: [], history: []};
   for (const session of sessions) {
     const bucket = session.state === 'requested' && session.initiator === 'developer'
       ? 'incoming' : active(session) ? 'active' : 'history';
-    lists[bucket].push(session);
+    if (bucket === 'history') terminal.set(session.id, session);
+    else if (!offline) lists[bucket].push(session);
   }
+  lists.history = Array.from(terminal.values()).sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   byID('incoming-count').textContent = lists.incoming.length;
   byID('active-count').textContent = lists.active.length;
-  byID('start-button').disabled = acting.has('start');
+  byID('start-button').disabled = !loaded || offline || acting.has('start');
   const empty = {
     incoming: tr('暂无待批准请求。','No offers awaiting approval.'),
     active: tr('目前没有未结束的协助。','No open sessions.'),
-    history: tr('暂无协助记录。','No support history yet.'),
+    history: historyLoaded || loaded ? tr('暂无协助记录。','No support history yet.') : tr('暂时无法读取协助记录。','Support history is unavailable.'),
   };
   const focus = document.activeElement?.dataset?.sessionAction;
   for (const [name, group] of Object.entries(lists)) {
     const container = byID(name);
     container.replaceChildren();
     if (!group.length) {
-      const placeholder = make('p',empty[name]);
+      const text = offline && name !== 'history' ? tr('暂时无法读取当前协助。','Current sessions are unavailable.') : empty[name];
+      const placeholder = make('p',text);
       placeholder.className = 'empty';
       container.append(placeholder);
     }
@@ -176,7 +195,7 @@ function render() {
       meta.className = 'session-meta';
       const initiator = session.initiator === 'developer' ? tr('开发者主动发起','Developer offer') : tr('客户主动发起','Customer request');
       meta.append(make('span',session.developer_id ? tr('开发者','Developer')+' · '+session.developer_id : initiator));
-      meta.append(make('span',tr('工作时长','Work duration')+' · '+(session.duration_minutes || 30)+' '+tr('分钟','min')));
+      meta.append(make('span',tr('工作时长','Work duration')+' · '+formatDuration(session.duration_minutes || 30)));
       item.append(meta);
       if (active(session)) {
         const deadline = make('p','');
@@ -219,19 +238,27 @@ async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
-    const relay = await api('relay');
-    byID('content').hidden=false;
-    byID('device-summary').hidden=false;
-    relayMode = relay.mode;
-    renderLanguage();
-    const next = await api('sessions');
-    const signature = JSON.stringify(next);
+    const [relay, stored, current] = await Promise.allSettled([api('relay'), api('history'), api('sessions')]);
+    if (relay.status === 'fulfilled') {
+      relayMode = relay.value.mode;
+      byID('content').hidden = false;
+      byID('device-summary').hidden = false;
+    }
+    if (stored.status === 'fulfilled') {
+      history = stored.value;
+      historyLoaded = true;
+    }
+    offline = current.status === 'rejected';
+    if (!offline) {
+      sessions = current.value;
+      loaded = true;
+    }
+    const signature = JSON.stringify([sessions, history, loaded, historyLoaded, offline]);
     if (signature !== renderedSessions) {
-      sessions = next;
       renderedSessions = signature;
       render();
     }
-    setNotice();
+    setNotice(offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined);
   } catch(err) { setNotice(err); }
   finally { refreshing=false; }
 }
@@ -247,17 +274,26 @@ async function act(key, fn) {
 }
 const presets = document.querySelectorAll('[data-duration]');
 const duration = byID('duration');
+const durationUnit = byID('duration-unit');
+const minutes = () => Number(duration.value) * (durationUnit.value === 'hour' ? 60 : 1);
 function reflectDuration() {
-  presets.forEach(button => button.setAttribute('aria-pressed',String(Number(button.dataset.duration) === Number(duration.value))));
+  presets.forEach(button => button.setAttribute('aria-pressed',String(Number(button.dataset.duration) === minutes())));
 }
 presets.forEach(button => button.addEventListener('click',() => {
+  durationUnit.value = 'min';
   duration.value = button.dataset.duration;
   reflectDuration();
 }));
 duration.addEventListener('input',reflectDuration);
+durationUnit.addEventListener('change',reflectDuration);
 byID('start').addEventListener('submit',event=>{
   event.preventDefault();
-  void act('start',()=>api('sessions/start-ssh','POST',{duration_minutes:Number(duration.value)}));
+  const requestedMinutes = minutes();
+  if (!Number.isSafeInteger(requestedMinutes) || requestedMinutes < 1) {
+    setNotice(new UiError('请选择可以换算为正整数分钟的时长。','Enter a duration that converts to positive whole minutes.'));
+    return;
+  }
+  void act('start',()=>api('sessions/start-ssh','POST',{duration_minutes:requestedMinutes}));
 });
 byID('relay').addEventListener('submit',event=>{
   event.preventDefault();

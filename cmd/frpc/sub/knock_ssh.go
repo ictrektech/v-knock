@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -138,16 +139,20 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if session.State != "approved" || !time.Now().Before(session.ExpiresAt) ||
-		session.ExpiresAt.After(time.Now().Add(121*time.Minute)) {
+	now := time.Now()
+	if session.State != "approved" || !now.Before(session.ExpiresAt) {
 		return errors.New("an active, approved SSH session is required")
+	}
+	if session.DurationMinutes < 1 || int64(session.DurationMinutes) > math.MaxInt64/int64(time.Minute) {
+		return errors.New("invalid approved SSH duration")
+	}
+	configuredEnd := now.Add(time.Duration(session.DurationMinutes) * time.Minute)
+	if session.ExpiresAt.After(configuredEnd.Add(time.Minute)) {
+		return errors.New("approved SSH expiry exceeds the authorized duration")
 	}
 	keyExpiry := session.ExpiresAt
 	if session.Initiator == "developer" && session.AccessStartedAt == nil {
-		if session.DurationMinutes < 1 || session.DurationMinutes > 120 {
-			return errors.New("invalid approved SSH duration")
-		}
-		keyExpiry = time.Now().Add(time.Duration(session.DurationMinutes) * time.Minute)
+		keyExpiry = configuredEnd
 	}
 	removeKey, err := installKnockKey(keyFile, id, session.PublicKey, keyExpiry, sourceIP)
 	if err != nil {
