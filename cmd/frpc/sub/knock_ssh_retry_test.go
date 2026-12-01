@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -37,14 +38,13 @@ func TestEstablishedKnockSSHRetryBudget(t *testing.T) {
 }
 
 func TestKnockHeartbeatSurvivesTemporaryControlFailure(t *testing.T) {
-	var requests int
+	var requests atomic.Int32
 	const id = "0123456789abcdef0123456789abcdef"
 	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != sessionsPath+"/"+id+"/ssh-ready" {
 			t.Errorf("unexpected heartbeat: %s %s", r.Method, r.URL.Path)
 		}
-		requests++
-		switch requests {
+		switch requests.Add(1) {
 		case 1:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case 2:

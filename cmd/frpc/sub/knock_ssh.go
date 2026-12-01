@@ -227,7 +227,13 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 		case <-done:
 			return nil
 		case <-poll.C:
-			probe, cancel := context.WithTimeout(ctx, knockSSHProbeTimeout)
+			deadline := time.Now().Add(knockSSHProbeTimeout)
+			if !lastHeartbeat.IsZero() {
+				if cutoff := lastHeartbeat.Add(knockSSHHeartbeatGrace); cutoff.Before(deadline) {
+					deadline = cutoff
+				}
+			}
+			probe, cancel := context.WithDeadline(ctx, deadline)
 			port := knockProxyPort(service, name)
 			webPort := knockProxyPort(service, name+"-web")
 			running := port != 0 && webPort != 0
