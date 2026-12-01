@@ -1,0 +1,39 @@
+id: com.ictrek.v-knock
+name:
+  zh-CN: V-Knock 远程协助
+  en: V-Knock Remote Support
+description:
+  zh-CN: 发起、批准和管理限时远程协助。
+  en: Request, approve, and manage timed remote support.
+version: __APP_VERSION__
+author: ictrek
+category: [productivity]
+icon: icon.png
+arch: [amd64, arm64]
+platform:
+  version: ">=3.0.0"
+oauth2:
+  client:
+    id: com.ictrek.v-knock
+    redirect_uris: [https://app.vos-platform.internal/callback]
+    grant_types: [authorization_code, refresh_token]
+    response_types: [code]
+    scopes: [openid, profile]
+    pkce_required: true
+    token_endpoint_auth_method: none
+profiles:
+  - name: amd-cpu
+    title: {zh-CN: AMD64, en: AMD64}
+    description: {zh-CN: AMD64 平台, en: AMD64 platform}
+    caps: {arch: amd64}
+    conflicts: [arm-cpu]
+  - name: arm-cpu
+    title: {zh-CN: ARM64, en: ARM64}
+    description: {zh-CN: ARM64 平台, en: ARM64 platform}
+    caps: {arch: arm64}
+    conflicts: [amd-cpu]
+require-profiles: true
+storage:
+  directories:
+    - path: data
+      mode: "0700"

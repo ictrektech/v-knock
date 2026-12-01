@@ -1,0 +1,47 @@
+x-v-knock: &v-knock
+  command: ["knock", "app"]
+  restart: unless-stopped
+  environment:
+    KNOCK_APP_LISTEN: "0.0.0.0:8096"
+    KNOCK_VOS_USERINFO: "http://${VOS_HOST_GW_IP}:${VOS_API_GW_PORT_INTERNAL:-1182}/v1000/oauth2/userinfo"
+    KNOCK_API_URL_FILE: /state/control-url
+    KNOCK_DEVICE_TOKEN_FILE: /state/device-token
+    KNOCK_RELAY_CONFIG_FILE: /state/relay.toml
+    KNOCK_RELAY_OVERRIDE_FILE: /state/relay-override.json
+  volumes:
+    - ${VOS_APP_STORAGE_PATH}/data:/state
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks:
+    vos_default:
+      aliases: [v-knock]
+  labels:
+    - "traefik.enable=true"
+    - "traefik.docker.network=vos_default"
+    - "traefik.http.routers.v-knock.rule=PathPrefix(`/app/${APP_ID}/`)"
+    - "traefik.http.routers.v-knock.entrypoints=web"
+    - "traefik.http.routers.v-knock.middlewares=v-knock-strip"
+    - "traefik.http.middlewares.v-knock-strip.stripprefix.prefixes=/app/${APP_ID}"
+    - "traefik.http.routers.v-knock.service=v-knock"
+    - "traefik.http.routers.v-knock-entry.rule=Path(`/app/${APP_ID}/`) && HeaderRegexp(`Sec-Fetch-Dest`, `^document$`)"
+    - "traefik.http.routers.v-knock-entry.entrypoints=web"
+    - "traefik.http.routers.v-knock-entry.middlewares=v-knock-entry"
+    - "traefik.http.routers.v-knock-entry.service=v-knock"
+    - "traefik.http.middlewares.v-knock-entry.redirectregex.regex=^https?://([^/]+)/app/${APP_ID}/?$"
+    - "traefik.http.middlewares.v-knock-entry.redirectregex.replacement=https://$${1}${ROUTER_HASH_PATH}"
+    - "traefik.http.services.v-knock.loadbalancer.server.port=8096"
+
+services:
+  v-knock-amd:
+    <<: *v-knock
+    image: ${V_KNOCK_AMD_CPU_IMAGE}
+    profiles: [amd-cpu]
+  v-knock-arm:
+    <<: *v-knock
+    image: ${V_KNOCK_ARM_CPU_IMAGE}
+    profiles: [arm-cpu]
+
+networks:
+  vos_default:
+    external: true

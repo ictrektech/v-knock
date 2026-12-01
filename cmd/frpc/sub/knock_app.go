@@ -1,0 +1,194 @@
+package sub
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+)
+
+//go:embed knockui/*
+var knockUI embed.FS
+
+const knockAppID = "com.ictrek.v-knock"
+
+func knockAppCommand() *cobra.Command {
+	return &cobra.Command{Use: "app", Short: "Serve the VOS device support page", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			userinfo, err := url.Parse(os.Getenv("KNOCK_VOS_USERINFO"))
+			if err != nil || userinfo == nil || userinfo.Host == "" ||
+				(userinfo.Scheme != "http" && userinfo.Scheme != "https") || userinfo.User != nil {
+				return errors.New("configure the VOS OAuth2 userinfo endpoint")
+			}
+			address := os.Getenv("KNOCK_APP_LISTEN")
+			if address == "" {
+				address = "127.0.0.1:8096"
+			}
+			ui, err := fs.Sub(knockUI, "knockui")
+			if err != nil {
+				return err
+			}
+			handler := &knockApp{userinfo: userinfo.String(), client: &http.Client{
+				Timeout:       4 * time.Second,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			}}
+			mux := http.NewServeMux()
+			mux.Handle("/api/knock/", handler)
+			mux.Handle("/", http.FileServer(http.FS(ui)))
+			server := &http.Server{Addr: address, Handler: mux, ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			go func() {
+				<-ctx.Done()
+				shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = server.Shutdown(shutdown)
+			}()
+			err = server.ListenAndServe()
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		},
+	}
+}
+
+type knockApp struct {
+	userinfo string
+	client   *http.Client
+}
+
+func (a *knockApp) checkAdmin(r *http.Request) bool {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	parts := strings.Split(token, ".")
+	if !ok || len(parts) != 3 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var tokenClaims struct {
+		ClientID  string `json:"client_id"`
+		Audience  string `json:"aud"`
+		Subject   string `json:"sub"`
+		TokenType string `json:"token_type"`
+	}
+	if json.Unmarshal(raw, &tokenClaims) != nil || tokenClaims.ClientID != knockAppID ||
+		tokenClaims.Audience != knockAppID || tokenClaims.Subject == "" || tokenClaims.TokenType != "Bearer" {
+		return false
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.userinfo, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var user struct {
+		Role    string `json:"role_code"`
+		Subject string `json:"sub"`
+		Enable  int    `json:"enable"`
+	}
+	return resp.StatusCode == http.StatusOK &&
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&user) == nil &&
+		user.Subject == tokenClaims.Subject && user.Enable == 1 &&
+		(user.Role == "system_admin" || user.Role == "platform_admin")
+}
+
+func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	if !a.checkAdmin(r) {
+		appError(w, http.StatusForbidden, "vos_admin_required")
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/knock")
+	switch {
+	case path == "/relay":
+		a.relaySettings(w, r)
+	case path == "/sessions" && r.Method == http.MethodGet:
+		a.sessionRequest(w, r, "", nil)
+	case path == "/sessions/start-ssh" && r.Method == http.MethodPost:
+		a.sessionRequest(w, r, "/start-ssh", http.MaxBytesReader(w, r.Body, 1024))
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/sessions/"):
+		id, action, ok := strings.Cut(strings.TrimPrefix(path, "/sessions/"), "/")
+		if !ok || !knockSessionID.MatchString(id) || (action != "approve-ssh" && action != "deny" && action != "end") {
+			appError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		a.sessionRequest(w, r, "/"+id+"/"+action, nil)
+	default:
+		appError(w, http.StatusNotFound, "not_found")
+	}
+}
+
+func (a *knockApp) sessionRequest(w http.ResponseWriter, r *http.Request, path string, body io.Reader) {
+	var response bytes.Buffer
+	if err := knockRequest(r.Context(), r.Method, sessionsPath+path, body, &response); err != nil {
+		var rejected knockStatusError
+		if errors.As(err, &rejected) {
+			appError(w, int(rejected), "support_request_rejected")
+			return
+		}
+		appError(w, http.StatusServiceUnavailable, "support_service_unavailable")
+		return
+	}
+	_, _ = response.WriteTo(w)
+}
+
+func (a *knockApp) relaySettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		_, custom, err := knockRelayFile()
+		if err != nil {
+			appError(w, 500, "relay_status_unavailable")
+			return
+		}
+		mode := "default"
+		if custom {
+			mode = "custom"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"mode": mode})
+	case http.MethodPost:
+		path, err := overridePath()
+		if err != nil || setRelayOverride(r.Body, path) != nil {
+			appError(w, 400, "invalid_relay_settings")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodDelete:
+		path, err := overridePath()
+		if err == nil {
+			err = os.Remove(path)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			appError(w, 500, "relay_reset_failed")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		appError(w, 405, "method_not_allowed")
+	}
+}
+
+func appError(w http.ResponseWriter, status int, code string) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+}

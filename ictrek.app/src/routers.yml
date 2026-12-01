@@ -1,0 +1,12 @@
+routers:
+  - id: remote-support
+    kind: page
+    title:
+      zh-CN: 远程协助
+      en: Remote Support
+    icon: lucide:life-buoy
+    order: 210
+    iframe-src: /app/${APP_ID}/
+    keep-alive: true
+    entry-point: true
+    embed: true

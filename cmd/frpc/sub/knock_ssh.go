@@ -3,6 +3,7 @@ package sub
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +15,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/fatedier/frp/client"
 	"github.com/fatedier/frp/client/proxy"
@@ -31,10 +32,13 @@ import (
 var knockSSHUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 type approvedSSH struct {
-	ID        string    `json:"id"`
-	State     string    `json:"state"`
-	PublicKey string    `json:"ssh_public_key"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ID              string     `json:"id"`
+	State           string     `json:"state"`
+	PublicKey       string     `json:"ssh_public_key"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	Initiator       string     `json:"initiator"`
+	DurationMinutes int        `json:"duration_minutes"`
+	AccessStartedAt *time.Time `json:"access_started_at"`
 }
 
 func knockSSHCommand() *cobra.Command {
@@ -73,15 +77,16 @@ func readSSHSession(ctx context.Context, id string) (approvedSSH, error) {
 
 func serveKnockSSH(parent context.Context, id string) error {
 	target, err := netip.ParseAddrPort(os.Getenv("KNOCK_SSH_TARGET"))
-	if err != nil || !target.Addr().IsLoopback() || target.Port() == 0 {
+	if err != nil || !target.Addr().Is4() || !target.Addr().IsLoopback() || target.Port() == 0 {
 		return errors.New("KNOCK_SSH_TARGET must be a dedicated loopback SSH listener")
 	}
-	var webTarget netip.AddrPort
-	if raw := os.Getenv("KNOCK_WEB_TARGET"); raw != "" {
-		webTarget, err = netip.ParseAddrPort(raw)
-		if err != nil || webTarget.Port() != 1180 {
-			return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
-		}
+	webAddress := os.Getenv("KNOCK_WEB_TARGET")
+	if webAddress == "" {
+		webAddress = "127.0.0.1:1180"
+	}
+	webTarget, err := netip.ParseAddrPort(webAddress)
+	if err != nil || webTarget.Port() != 1180 {
+		return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
 	}
 	user, keyFile := os.Getenv("KNOCK_SSH_USER"), os.Getenv("KNOCK_SSH_KEY_FILE")
 	if !knockSSHUser.MatchString(user) || user == "root" ||
@@ -107,10 +112,20 @@ func serveKnockSSH(parent context.Context, id string) error {
 		host = cfg.Common.ServerAddr
 	}
 	name := "knock-" + id
-	proxies := []v1.ProxyConfigurer{knockTCPProxy(name, target)}
-	if webTarget.IsValid() {
-		proxies = append(proxies, knockTCPProxy(name+"-web", webTarget))
+	cfg.Common.ClientID = name
+	bridgeCtx, closeBridge := context.WithCancel(parent)
+	defer closeBridge()
+	digest := sha256.Sum256([]byte(id))
+	sourceIP := net.IPv4(127, digest[0], digest[1], digest[2])
+	if sourceIP.Equal(net.IPv4(127, 0, 0, 1)) || sourceIP.Equal(net.IPv4(127, 0, 0, 0)) {
+		sourceIP = net.IPv4(127, 1, 0, 1)
 	}
+	bridge, err := openKnockSSHBridge(bridgeCtx, target, sourceIP)
+	if err != nil {
+		return err
+	}
+	sshTarget := bridge.Addr().(*net.TCPAddr).AddrPort()
+	proxies := []v1.ProxyConfigurer{knockTCPProxy(name, sshTarget), knockTCPProxy(name+"-web", webTarget)}
 	configSource := source.NewConfigSource()
 	if err := configSource.ReplaceAll(proxies, nil); err != nil {
 		return err
@@ -132,12 +147,30 @@ func serveKnockSSH(parent context.Context, id string) error {
 		session.ExpiresAt.After(time.Now().Add(121*time.Minute)) {
 		return errors.New("an active, approved SSH session is required")
 	}
-	ctx, cancel := context.WithDeadline(parent, session.ExpiresAt)
-	defer cancel()
-	removeKey, err := installKnockKey(keyFile, session)
+	keyExpiry := session.ExpiresAt
+	if session.Initiator == "developer" && session.AccessStartedAt == nil {
+		if session.DurationMinutes < 1 || session.DurationMinutes > 120 {
+			return errors.New("invalid approved SSH duration")
+		}
+		keyExpiry = time.Now().Add(time.Duration(session.DurationMinutes) * time.Minute)
+	}
+	removeKey, err := installKnockKey(keyFile, id, session.PublicKey, keyExpiry, sourceIP)
 	if err != nil {
 		return err
 	}
+	if session.Initiator != "" && session.AccessStartedAt == nil {
+		var response bytes.Buffer
+		if err := knockRequest(parent, "POST", sessionsPath+"/"+id+"/key-installed", nil, &response); err != nil {
+			_ = removeKey()
+			return err
+		}
+		if err := json.Unmarshal(response.Bytes(), &session); err != nil {
+			_ = removeKey()
+			return err
+		}
+	}
+	ctx, cancel := context.WithDeadline(parent, session.ExpiresAt)
+	defer cancel()
 	done := make(chan struct{})
 	var relayError error
 	go func() {
@@ -146,9 +179,10 @@ func serveKnockSSH(parent context.Context, id string) error {
 	}()
 	err = monitorKnockSSH(ctx, service, done, session, name, user, target, webTarget, host)
 	cancel()
+	closeBridge()
 	<-done
 	// Report a terminal session after withdrawing this process's key and tunnel.
-	removeKey()
+	err = errors.Join(err, removeKey())
 	report, stop := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
 	defer stop()
 	_ = knockRequest(report, "POST", sessionsPath+"/"+id+"/end", nil, io.Discard)
@@ -156,26 +190,6 @@ func serveKnockSSH(parent context.Context, id string) error {
 		return relayError
 	}
 	return err
-}
-
-func installKnockKey(path string, session approvedSSH) (func(), error) {
-	key, _, opts, rest, err := ssh.ParseAuthorizedKey([]byte(session.PublicKey))
-	if err != nil || key.Type() != ssh.KeyAlgoED25519 || len(opts) != 0 || len(rest) != 0 {
-		return nil, errors.New("session is missing a valid Ed25519 public key")
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return nil, fmt.Errorf("create dedicated Knock authorized-keys file: %w", err)
-	}
-	remove := func() { _ = os.Remove(path) }
-	// Older OpenSSH builds require a local timestamp without a UTC suffix.
-	expires := session.ExpiresAt.Local().Format("20060102150405")
-	_, err = fmt.Fprintf(file, "restrict,pty,expiry-time=\"%s\" %s", expires, ssh.MarshalAuthorizedKey(key))
-	if err = errors.Join(err, file.Close()); err != nil {
-		remove()
-		return nil, err
-	}
-	return remove, nil
 }
 
 func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan struct{}, session approvedSSH, name string, user string, target, webTarget netip.AddrPort, host string) error {
@@ -193,23 +207,20 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 			current, err := readSSHSession(ctx, session.ID)
 			if err == nil && (current.State == "approved" || current.State == "ready") {
 				port := knockProxyPort(service, name)
-				webPort := 0
-				if webTarget.IsValid() {
-					webPort = knockProxyPort(service, name+"-web")
-				}
-				running := port != 0 && (!webTarget.IsValid() || webPort != 0)
+				webPort := knockProxyPort(service, name+"-web")
+				running := port != 0 && webPort != 0
 				if running && !ready {
-					if conn, dialErr := net.DialTimeout("tcp", target.String(), time.Second); dialErr != nil {
-						err = dialErr
-					} else {
+					for _, address := range []netip.AddrPort{target, webTarget} {
+						conn, dialErr := net.DialTimeout("tcp", address.String(), time.Second)
+						if dialErr != nil {
+							err = dialErr
+							break
+						}
 						conn.Close()
 					}
 				}
 				if err == nil && running {
-					endpoint := map[string]any{"port": port, "user": user}
-					if webPort != 0 {
-						endpoint["web_port"] = webPort
-					}
+					endpoint := map[string]any{"port": port, "user": user, "web_port": webPort}
 					if host != "" {
 						endpoint["host"] = host
 					}
@@ -242,7 +253,9 @@ func knockWatchSSHCommand() *cobra.Command {
 			defer stop()
 			poll := time.NewTicker(time.Second)
 			defer poll.Stop()
-			lastAttempt := ""
+			attempted := make(map[string]bool)
+			var runners sync.WaitGroup
+			defer runners.Wait()
 			for {
 				select {
 				case <-ctx.Done():
@@ -256,14 +269,18 @@ func knockWatchSSHCommand() *cobra.Command {
 					if json.Unmarshal(response.Bytes(), &sessions) != nil || len(sessions) == 0 {
 						continue
 					}
-					session := sessions[0]
-					if session.State == "approved" && session.PublicKey != "" &&
-						knockSessionID.MatchString(session.ID) && session.ID != lastAttempt {
-						lastAttempt = session.ID
-						if err := serveKnockSSH(ctx, session.ID); err != nil {
-							fmt.Fprintln(cmd.ErrOrStderr(), "Knock SSH activation failed")
-							_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
+					for _, session := range sessions {
+						if session.State != "approved" || session.PublicKey == "" ||
+							!knockSessionID.MatchString(session.ID) || attempted[session.ID] {
+							continue
 						}
+						attempted[session.ID] = true
+						runners.Go(func() {
+							if err := serveKnockSSH(ctx, session.ID); err != nil {
+								fmt.Fprintln(cmd.ErrOrStderr(), "Knock SSH activation failed")
+								_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
+							}
+						})
 					}
 				}
 			}

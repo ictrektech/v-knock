@@ -36,10 +36,11 @@ func init() {
 	)
 	knock.AddCommand(
 		knockSSHCommand(),
-		knockDurationCommand("start-ssh", 1),
-		knockDurationCommand("approve-ssh", 2),
+		knockStartCommand(),
+		knockCommand("approve-ssh", "POST", "/approve-ssh", cobra.ExactArgs(1)),
 		knockWatchSSHCommand(),
 		knockRelayCommand(),
+		knockAppCommand(),
 	)
 	rootCmd.AddCommand(knock)
 }
@@ -71,7 +72,15 @@ func sendKnockRequest(cmd *cobra.Command, method, path string) error {
 }
 
 func knockRequest(ctx context.Context, method, path string, body io.Reader, output io.Writer) error {
-	base, err := url.Parse(os.Getenv("KNOCK_API_URL"))
+	apiURL := os.Getenv("KNOCK_API_URL")
+	if path := os.Getenv("KNOCK_API_URL_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("support service is not provisioned")
+		}
+		apiURL = strings.TrimSpace(string(raw))
+	}
+	base, err := url.Parse(apiURL)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return fmt.Errorf("KNOCK_API_URL must be an HTTPS URL or a loopback HTTP URL")
 	}
@@ -80,6 +89,13 @@ func knockRequest(ctx context.Context, method, path string, body io.Reader, outp
 		return fmt.Errorf("KNOCK_API_URL must use HTTPS outside loopback")
 	}
 	token := os.Getenv("KNOCK_DEVICE_TOKEN")
+	if file := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("device authentication is not provisioned")
+		}
+		token = strings.TrimSpace(string(raw))
+	}
 	if token == "" {
 		return fmt.Errorf("KNOCK_DEVICE_TOKEN is required")
 	}
@@ -103,35 +119,30 @@ func knockRequest(ctx context.Context, method, path string, body io.Reader, outp
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Knock API returned HTTP %d", resp.StatusCode)
+		return knockStatusError(resp.StatusCode)
 	}
 	_, err = io.Copy(output, io.LimitReader(resp.Body, 64<<10))
 	return err
 }
 
-func knockDurationCommand(action string, argsCount int) *cobra.Command {
-	usage := action + " MINUTES"
-	if argsCount == 2 {
-		usage = action + " SESSION_ID MINUTES"
-	}
+func knockStartCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:  usage,
-		Args: cobra.ExactArgs(argsCount),
+		Use:  "start-ssh MINUTES",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
-			duration, err := strconv.Atoi(args[argsCount-1])
+			duration, err := strconv.Atoi(args[0])
 			if err != nil || duration < 1 || duration > 120 {
 				return fmt.Errorf("duration must be 1 to 120 minutes")
 			}
-			path := sessionsPath + "/" + action
-			if argsCount == 2 {
-				if !knockSessionID.MatchString(args[0]) {
-					return fmt.Errorf("invalid session ID")
-				}
-				path = sessionsPath + "/" + args[0] + "/" + action
-			}
 			body, _ := json.Marshal(map[string]int{"duration_minutes": duration})
-			return knockRequest(cmd.Context(), "POST", path, bytes.NewReader(body), cmd.OutOrStdout())
+			return knockRequest(cmd.Context(), "POST", sessionsPath+"/start-ssh", bytes.NewReader(body), cmd.OutOrStdout())
 		},
 	}
+}
+
+type knockStatusError int
+
+func (status knockStatusError) Error() string {
+	return fmt.Sprintf("Knock API returned HTTP %d", int(status))
 }

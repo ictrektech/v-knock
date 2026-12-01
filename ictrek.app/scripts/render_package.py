@@ -1,0 +1,138 @@
+"""Render and check the V-Knock pull-mode package using the two release sheets."""
+import argparse
+import io
+import json
+import os
+import re
+import tarfile
+from pathlib import Path
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+SPREADSHEET = "Htotsn3oahO1zxt73YMcaB1zn8e"
+API = "https://open.feishu.cn/open-apis"
+SHEETS = {
+    "V_KNOCK_AMD_CPU_IMAGE": "AMD_with_mxn100",
+    "V_KNOCK_ARM_CPU_IMAGE": "ARM_without_cuda",
+}
+FILES = ("manifest.yml", "docker-compose.yml", "configs.yml", "routers.yml",
+         "README.zh-CN.md", "README.en.md", "icon.png")
+IMAGE = re.compile(r"^[\w.-]+\.[\w.-]+/[\w./-]+:[\w.-]+$")
+
+
+def api(path, token="", body=None):
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = Request(API + path, headers=headers,
+                      data=json.dumps(body).encode() if body is not None else None)
+    with urlopen(request, timeout=20) as response:
+        result = json.load(response)
+    if result.get("code") != 0:
+        raise SystemExit(f"Feishu could not complete the request (code {result.get('code')})")
+    return result
+
+
+def release_images():
+    configured = os.environ.get("FEISHU_CONFIG_FILE")
+    candidates = [Path(configured).expanduser()] if configured else [
+        Path.home() / ".feishu.components.json", Path.home() / ".feishu.json",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            credentials = json.loads(candidate.read_text())
+            break
+    else:
+        raise SystemExit("Feishu release credentials are unavailable")
+    for field in ("feishu_app_id", "feishu_app_secret"):
+        if not credentials.get(field):
+            raise SystemExit(f"Missing Feishu configuration field {field}")
+    token = api("/auth/v3/tenant_access_token/internal", body={
+        "app_id": credentials["feishu_app_id"],
+        "app_secret": credentials["feishu_app_secret"],
+    })["tenant_access_token"]
+    sheets = api(f"/sheets/v3/spreadsheets/{SPREADSHEET}/sheets/query", token)
+    ids = {s["title"]: s["sheet_id"] for s in sheets["data"]["sheets"]}
+    images = {}
+    for key, title in SHEETS.items():
+        if title not in ids:
+            raise SystemExit(f"Release sheet {title} is missing")
+        data = quote(f"{ids[title]}!A1:ZZ200", safe="")
+        rows = api(f"/sheets/v2/spreadsheets/{SPREADSHEET}/values/{data}", token)["data"]["valueRange"]["values"]
+        columns = [i for i, value in enumerate(rows[0]) if value == "v-knock"]
+        if len(columns) != 1:
+            raise SystemExit(f"Expected one v-knock component column in {title}")
+        index = columns[0]
+        repo = rows[1][index]
+        tag = next((row[index] for row in rows[3:] if len(row) > index and row[index]), None)
+        if not tag:
+            raise SystemExit(f"No release tag for v-knock in {title}")
+        images[key] = f"{repo}:{tag}"
+        print(f"{title} -> {images[key]}")
+    return images
+
+
+def build(output_dir, version, images):
+    source = Path(__file__).resolve().parents[1] / "src"
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise SystemExit("Invalid package version")
+    if set(images) != set(SHEETS) or any(not IMAGE.fullmatch(image) for image in images.values()):
+        raise SystemExit("Invalid or missing full registry image paths")
+    files = {".env": "".join(f"{key}={image}\n" for key, image in images.items()).encode()}
+    for name in FILES:
+        content = (source/name).read_bytes()
+        if name != "icon.png":
+            content = content.replace(b"__APP_VERSION__", version.encode())
+            if name == "docker-compose.yml":
+                for key, image in images.items():
+                    content = content.replace(("${" + key + "}").encode(), image.encode())
+                if re.search(rb"\$\{[A-Z_]+_IMAGE\}", content):
+                    raise SystemExit("Unrendered compose image variables")
+                if b"external: true" not in content or b"aliases: [v-knock]" not in content:
+                    raise SystemExit("Missing VOS external network and app alias")
+            if name == "routers.yml" and (b"entry-point: true" not in content or b"embed: true" not in content or
+                                         b"/app/${APP_ID}/" not in content):
+                raise SystemExit("Invalid remote support page entry")
+            if b"__APP_VERSION__" in content:
+                raise SystemExit(f"Unrendered version in {name}")
+        files[name] = content
+    inner = io.BytesIO()
+    with tarfile.open(mode="w:gz", fileobj=inner) as archive:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(content))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = output_dir / f"v-knock_{version}_pull.tar"
+    with tarfile.open(target, "w") as outer:
+        info = tarfile.TarInfo("app.tar.gz")
+        info.size = inner.getbuffer().nbytes
+        inner.seek(0)
+        outer.addfile(info, inner)
+    with tarfile.open(target) as outer:
+        if outer.getnames() != ["app.tar.gz"]:
+            raise SystemExit("Unexpected outer archive contents")
+        with tarfile.open(fileobj=outer.extractfile("app.tar.gz"), mode="r:gz") as archive:
+            if set(archive.getnames()) != set(files):
+                raise SystemExit("Unexpected inner archive contents")
+    print(target)
+
+
+def main():
+    package = Path(__file__).resolve().parents[1]
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--output", type=Path, default=Path.home() / "dev/build/v-knock")
+    cli.add_argument("--version", default=os.environ.get("PACKAGE_VERSION", (package/"VERSION").read_text().strip()))
+    cli.add_argument("--dev-amd-image")
+    cli.add_argument("--dev-arm-image")
+    args = cli.parse_args()
+    if bool(args.dev_amd_image) != bool(args.dev_arm_image):
+        cli.error("provide both development image locations or neither")
+    images = (dict(zip(SHEETS, (args.dev_amd_image, args.dev_arm_image)))
+              if args.dev_amd_image else release_images())
+    build(args.output, args.version, images)
+
+
+if __name__ == "__main__":
+    main()

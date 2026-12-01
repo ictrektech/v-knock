@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V-Knock</title>
+<link rel="stylesheet" href="./page.css">
+<script src="./page.js" defer></script>
+</head>
+<body>
+<main>
+<header><h1 id="title">远程协助</h1><p id="intro">发起限时协助，或处理开发者提出的接入请求。</p></header>
+<p id="message" role="status"></p>
+<div id="content" hidden>
+<section class="panel">
+<h2 id="incoming-title">待批准</h2>
+<div id="incoming" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h2 id="start-title">请求开发者协助</h2>
+<form id="start">
+<label><span id="duration-label">时长（分钟）</span><input id="duration" type="number" min="1" max="120" value="30" required></label>
+<button id="start-button">发起协助</button>
+</form>
+</section>
+<section class="panel">
+<h2 id="history-title">本机协助记录</h2>
+<div id="history" aria-live="polite"></div>
+</section>
+<details class="panel">
+<summary id="advanced-title">高级设置</summary>
+<p id="relay-mode"></p>
+<form id="relay">
+<label><span id="server-label">新中继地址</span><input id="host" required autocomplete="off"></label>
+<label><span id="port-label">端口</span><input id="port" type="number" min="1" max="65535" required></label>
+<label><span id="relay-token-label">新中继令牌</span><input id="relay-token" type="password" required autocomplete="new-password"></label>
+<button id="relay-save">保存新配置</button>
+<button type="button" id="relay-reset" class="secondary">恢复默认</button>
+</form>
+</details>
+<section class="panel">
+<h2 id="api-title">API 与使用说明</h2>
+<details><summary id="api-summary">展开说明</summary><p id="api-reference"></p></details>
+</section>
+</div>
+</main>
+</body>
+</html>
