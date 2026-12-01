@@ -78,7 +78,7 @@ func runClientServerTest(f *framework.Framework, configures *generalTestConfigur
 		clientConfs = append(clientConfs, client2Conf)
 	}
 
-	f.RunProcesses([]string{serverConf}, clientConfs)
+	f.RunProcesses(serverConf, clientConfs)
 
 	if configures.testDelay > 0 {
 		time.Sleep(configures.testDelay)
@@ -175,6 +175,10 @@ var _ = ginkgo.Describe("[Feature: Client-Server]", func() {
 		defineClientServerTest("enable tls force, client without TLS", f, &generalTestConfigures{
 			server:      "transport.tls.force = true",
 			client:      "transport.tls.enable = false",
+			expectError: true,
+		})
+		defineClientServerTest("useSystemCa rejects the default self-signed server certificate", f, &generalTestConfigures{
+			client:      "transport.tls.useSystemCa = true",
 			expectError: true,
 		})
 	})
