@@ -40,6 +40,13 @@ control-plane failures for approximately eight seconds from the last successful
 heartbeat while the relay is available. An explicit cancellation or the
 authorized end time still stops access. A lost SSH transport can require
 reconnection even when control-plane retries succeed.
+When the operator rolls out a managed relay, a newly approved session
+may carry the optional integer `relay_port` (1–65535) in the Knock session
+response. The client applies that FRP listener port for this session and
+its reconnects. The server address, credentials and TLS settings still
+come from the managed config. If the field is absent or the relay is
+explicitly overridden, the client uses its configured listener port.
+Developers keep using the SSH and VOS ports shown for the session.
 The watcher adds an expiry to each key and removes the key
 when its proxy closes. The developer retains their private key. The VOS
 HTTPS endpoint on 1180 is forwarded through its own temporary relay port. The VOS login

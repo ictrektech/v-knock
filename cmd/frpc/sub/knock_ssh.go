@@ -48,6 +48,7 @@ type approvedSSH struct {
 	ExpiresAt       time.Time  `json:"expires_at"`
 	Initiator       string     `json:"initiator"`
 	DurationMinutes int        `json:"duration_minutes"`
+	RelayPort       int        `json:"relay_port"`
 	AccessStartedAt *time.Time `json:"access_started_at"`
 }
 
@@ -102,7 +103,28 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	// Build a detached client that owns only this session's single proxy.
+	session, err := readSSHSession(parent, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if session.State != "approved" || !now.Before(session.ExpiresAt) {
+		return errors.New("an active, approved SSH session is required")
+	}
+	if session.DurationMinutes < 1 || int64(session.DurationMinutes) > math.MaxInt64/int64(time.Minute) {
+		return errors.New("invalid approved SSH duration")
+	}
+	configuredEnd := now.Add(time.Duration(session.DurationMinutes) * time.Minute)
+	if session.ExpiresAt.After(configuredEnd.Add(time.Minute)) {
+		return errors.New("approved SSH expiry exceeds the authorized duration")
+	}
+	if session.RelayPort < 0 || session.RelayPort > 65535 {
+		return errors.New("invalid support session relay port")
+	}
+	if session.RelayPort != 0 && !custom {
+		relay.ServerPort = session.RelayPort
+	}
+	// The detached FRP client keeps this session's chosen relay for every reconnect.
 	relay.WebServer.Port = 0
 	relay.MetricsServer.Port = 0
 	relay.Start = nil
@@ -140,21 +162,6 @@ func serveKnockSSH(parent context.Context, id string) error {
 		return err
 	}
 
-	session, err := readSSHSession(parent, id)
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	if session.State != "approved" || !now.Before(session.ExpiresAt) {
-		return errors.New("an active, approved SSH session is required")
-	}
-	if session.DurationMinutes < 1 || int64(session.DurationMinutes) > math.MaxInt64/int64(time.Minute) {
-		return errors.New("invalid approved SSH duration")
-	}
-	configuredEnd := now.Add(time.Duration(session.DurationMinutes) * time.Minute)
-	if session.ExpiresAt.After(configuredEnd.Add(time.Minute)) {
-		return errors.New("approved SSH expiry exceeds the authorized duration")
-	}
 	if os.Getenv(knockPreflightEnv) != "" {
 		check, cancel := context.WithTimeout(parent, 4*time.Second)
 		err := ensureKnockHostAccount(check)
