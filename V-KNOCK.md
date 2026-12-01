@@ -46,6 +46,13 @@ expires. The session may report `reconnecting` while offline and the
 developer can reconnect using the same SSH and VOS ports after recovery.
 Explicit end and the original expiry still revoke access. Older relays
 and advanced relay overrides retain the short retry window.
+
+For stop attribution, match `session_id` in the VOS app container and
+host agent logs. `source=vos_admin` records an authenticated end request
+from the VOS app endpoint and whether Knock confirmed it.
+`source=host_agent` records runtime interruption, recovery or shutdown.
+Diagnostic reasons include `timeout`, `network_error`, `relay_unavailable`,
+`authorization_expired`, `local_shutdown`, `http_<status>` and `local_error`.
 When the operator rolls out a managed relay, a newly approved session
 may carry the optional integer `relay_port` (1–65535) in the Knock session
 response. The client applies that FRP listener port for this session and

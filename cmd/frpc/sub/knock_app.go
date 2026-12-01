@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -179,8 +180,16 @@ func (a *knockApp) prepareSupport(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (a *knockApp) sessionRequest(w http.ResponseWriter, r *http.Request, path string, body io.Reader) {
+	endID := ""
+	if r.Method == http.MethodPost && strings.HasSuffix(path, "/end") {
+		endID = strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/end")
+		slog.Info("Knock support end requested", "source", "vos_admin", "session_id", endID)
+	}
 	var response bytes.Buffer
 	if err := knockRequest(r.Context(), r.Method, sessionsPath+path, body, &response); err != nil {
+		if endID != "" {
+			slog.Warn("Knock support end not confirmed", "source", "vos_admin", "session_id", endID, "reason", knockSupportDiagnostic(err))
+		}
 		var rejected knockStatusError
 		if errors.As(err, &rejected) {
 			appError(w, int(rejected), "support_request_rejected")
@@ -188,6 +197,9 @@ func (a *knockApp) sessionRequest(w http.ResponseWriter, r *http.Request, path s
 		}
 		appError(w, http.StatusServiceUnavailable, "support_service_unavailable")
 		return
+	}
+	if endID != "" {
+		slog.Info("Knock support end confirmed", "source", "vos_admin", "session_id", endID)
 	}
 	a.recordHistory(response.Bytes(), path == "")
 	_, _ = response.WriteTo(w)

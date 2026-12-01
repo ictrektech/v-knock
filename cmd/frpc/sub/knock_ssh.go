@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -40,6 +41,31 @@ const (
 )
 
 var errKnockSessionUnavailable = errors.New("support session is no longer available")
+var errKnockRelayUnavailable = errors.New("SSH proxy is not running")
+
+func knockSupportDiagnostic(err error) string {
+	var status knockStatusError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, errKnockSessionUnavailable):
+		return "authorization_unavailable"
+	case errors.Is(err, errKnockRelayUnavailable):
+		return "relay_unavailable"
+	case errors.As(err, &status):
+		return fmt.Sprintf("http_%d", status)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "local_shutdown"
+	case errors.As(err, &netErr):
+		if netErr.Timeout() {
+			return "timeout"
+		}
+		return "network_error"
+	default:
+		return "local_error"
+	}
+}
 
 type approvedSSH struct {
 	ID              string     `json:"id"`
@@ -252,11 +278,14 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 	defer poll.Stop()
 	started := time.Now()
 	var lastHeartbeat time.Time
+	interrupted := false
 	for {
 		select {
 		case <-ctx.Done():
+			logKnockContextStop(ctx, session.ID)
 			return nil
 		case <-done:
+			slog.Info("Knock support relay worker stopped", "source", "host_agent", "session_id", session.ID)
 			return nil
 		case <-poll.C:
 			deadline := time.Now().Add(knockSSHProbeTimeout)
@@ -281,23 +310,44 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 				}
 			}
 			cancel()
-			if ctx.Err() != nil || errors.Is(err, errKnockSessionUnavailable) {
+			if ctx.Err() != nil {
+				logKnockContextStop(ctx, session.ID)
+				return nil
+			}
+			if errors.Is(err, errKnockSessionUnavailable) {
+				slog.Info("Knock support authority ended", "source", "host_agent", "session_id", session.ID)
 				return nil
 			}
 			now := time.Now()
 			if running && err == nil {
+				if interrupted {
+					slog.Info("Knock support restored", "source", "host_agent", "session_id", session.ID)
+					interrupted = false
+				}
 				lastHeartbeat = now
 				continue
 			}
-			if canRetryKnockSSHUntil(now, started, lastHeartbeat, err, resumable) {
-				continue
-			}
 			if err == nil {
-				err = errors.New("SSH proxy is not running")
+				err = errKnockRelayUnavailable
+			}
+			if canRetryKnockSSHUntil(now, started, lastHeartbeat, err, resumable) {
+				if !lastHeartbeat.IsZero() && !interrupted {
+					slog.Warn("Knock support interrupted", "source", "host_agent", "session_id", session.ID, "reason", knockSupportDiagnostic(err))
+					interrupted = true
+				}
+				continue
 			}
 			return err
 		}
 	}
+}
+
+func logKnockContextStop(ctx context.Context, id string) {
+	reason := "local_shutdown"
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		reason = "authorization_expired"
+	}
+	slog.Info("Knock support stopped", "source", "host_agent", "session_id", id, "reason", reason)
 }
 
 func pulseKnockSSH(ctx context.Context, id, user string, users []string, host string, port, webPort int, target, webTarget netip.AddrPort, first bool) error {
@@ -396,7 +446,7 @@ func knockWatchSSHCommand() *cobra.Command {
 						runners.Go(func() {
 							defer running.Delete(session.ID)
 							if err := serveKnockSSH(ctx, session.ID); err != nil {
-								fmt.Fprintln(cmd.ErrOrStderr(), "Knock SSH activation failed")
+								slog.Warn("Knock support failed", "source", "host_agent", "session_id", session.ID, "reason", knockSupportDiagnostic(err))
 								if !resumable {
 									_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
 								}

@@ -75,5 +75,8 @@ Managed hosts authorize the dedicated `vos_support` account with a temporary SSH
 Established sessions tolerate brief Knock control API failures. The watcher retries within the current server’s heartbeat window, while the authorized end time and explicit cancellation still apply.
 With a resumable managed relay, an offline session stays authorized until
 its original expiry. Its two ports work again when the device reconnects.
+The app and host agent log the same session ID for stop requests and
+interruptions. An administrator's end request has `source=vos_admin`;
+the agent records interruptions as `source=host_agent`.
 
 During a managed relay upgrade, each approved session keeps its assigned relay. Reconnect using the same SSH command or VOS link shown in Knock.
