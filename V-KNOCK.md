@@ -53,7 +53,9 @@ release artifacts contain no live relay token.
 
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH
 listener. Prefer port 22 when the dedicated listener can bind that port.
-Permit only the dedicated non-root `KNOCK_SSH_USER` account there, disable
+Set `KNOCK_SSH_USER` to an existing, authorized non-root Linux account on the device.
+That user is the one shown in the developer’s SSH command. Verify it with
+`getent passwd "$KNOCK_SSH_USER"` before enabling the watcher. Permit only that account on this listener, disable
 password and keyboard-interactive authentication, and point that listener
 at the separate `KNOCK_SSH_KEY_FILE` absolute path named
 `knock_authorized_keys`. The parent directory belongs to that account or

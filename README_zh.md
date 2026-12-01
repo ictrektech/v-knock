@@ -4,6 +4,8 @@ V-Knock 是标准 VOS 应用，用来让开发者在客户授权的时间内临�
 开发者协助台和中继由 [Knock](https://github.com/huluxiaohuowa/knock) 提供。
 V-Knock 可通过 VOS 应用管理安装、启停和升级，无 PGV 依赖。
 
+页面跟随 VOS 界面语言，切换中文或英文后立即更新。
+
 [English](README.md) · [部署与 API](V-KNOCK.md)
 
 ## 界面截图
@@ -37,3 +39,14 @@ V-Knock 0.0.2 显示待批准请求、发起协助入口和正在进行的会话
 
 请求过期后可重新发起。若一直显示「设备正在准备」，请联系运营人员检查
 设备登记、协助代理和中继连通性。管理员可在本机拒绝或结束可见的会话。
+
+## 发布 VOS 应用
+
+1. 构建并推送 Linux AMD64、ARM64 镜像，分别将标签登记到飞书的
+   `AMD_with_mxn100` 和 `ARM_without_cuda`。
+2. 在干净的工作区运行 `./ictrek.app/scripts/update_version.sh patch`，
+   推送版本提交和 `vos-v-knock-v*` 触发标签。
+3. 检查 VOS 发布工作流。工作流从飞书取镜像标签，构建 pull 安装包、
+   创建 GitHub Release，并上架到 VOS 应用商店的稳定渠道。
+4. 在 VOS 应用商店刷新默认来源，搜索 **V-Knock** 并核对版本。
+   也可以手动运行工作流，将已有 GitHub Release 的安装包重新上架。

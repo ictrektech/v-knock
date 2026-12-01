@@ -5,6 +5,8 @@ device. It uses [Knock](https://github.com/huluxiaohuowa/knock) for the
 developer console and relay. V-Knock follows the ordinary VOS installation,
 enable, disable and upgrade flow and has no PGV dependency.
 
+The page uses the VOS display language and updates immediately when you switch between Chinese and English.
+
 [简体中文](README_zh.md) · [Operator and API reference](V-KNOCK.md)
 
 ## Screenshot
@@ -49,3 +51,16 @@ If a request expires, start a new one. If a session remains in preparation,
 check that the operator has enrolled the device and provisioned its
 support watcher. An administrator can decline or end any session visible
 on the device.
+
+## Release a VOS package
+
+1. Build and push the Linux AMD64 and ARM64 service images. Record the tags in
+   Feishu under `AMD_with_mxn100` and `ARM_without_cuda`, respectively.
+2. From a clean checkout, run `./ictrek.app/scripts/update_version.sh patch`.
+   It pushes the version bump and the `vos-v-knock-v*` trigger tag.
+3. Verify the VOS release workflow. It reads the image tags from Feishu,
+   builds the pull package, publishes a GitHub Release and uploads the
+   package to the VOS App Store stable channel.
+4. Refresh the default source in VOS App Store and verify the app and its
+   version by searching for **V-Knock**. The workflow can also publish a
+   previously released version to the store.
