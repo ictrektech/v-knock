@@ -41,6 +41,7 @@ func init() {
 		knockCommand("approve-ssh", "POST", "/approve-ssh", cobra.ExactArgs(1)),
 		knockWatchSSHCommand(),
 		knockAccountsCommand(),
+		knockEnsureHostAccountCommand(),
 		knockRelayCommand(),
 		knockAppCommand(),
 		knockDeviceUUIDCommand(),

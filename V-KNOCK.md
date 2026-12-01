@@ -80,7 +80,7 @@ or approves a developer offer, the watcher checks the local SSH and VOS services
 It recreates a missing locked `vos_support` account and restores the managed
 passwordless sudo rule if it was removed. An existing account or sudo rule
 that conflicts with the managed configuration requires operator action.
-The developer uses `sudo docker` for Docker operations. The sudo rule persists.
+The installer and host preflight ensure the account belongs to the host `sudo` and `docker` groups. A fresh SSH login can run `docker` directly or via `sudo docker`. The group memberships and sudo rule persist.
 The session key and both relay mappings are revoked at the end.
 The existing authenticated `POST /app/com.ictrek.v-knock/api/knock/sessions/start-ssh`
 and `POST /app/com.ictrek.v-knock/api/knock/sessions/{id}/approve-ssh` request bodies

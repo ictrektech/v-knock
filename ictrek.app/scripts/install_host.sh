@@ -128,6 +128,7 @@ for name, key in (("control-url", "control_url"), ("device-token", "device_token
 docker cp "$container:/usr/bin/frpc" "$managed/frpc"
 chmod 0700 "$managed/frpc"
 docker exec "$container" /usr/bin/frpc knock register-device >/dev/null
+"$managed/frpc" knock ensure-host-account
 [[ $("$managed/frpc" knock ssh-users) == "$account" ]]
 
 [[ ! -L "$ssh_runtime" ]] || exit 1

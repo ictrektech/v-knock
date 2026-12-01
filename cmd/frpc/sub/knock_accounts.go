@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	osuser "os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +58,29 @@ func managedKnockAccounts(ctx context.Context) []knockAccount {
 	return accounts
 }
 
+func ensureKnockHostGroups(ctx context.Context, user *osuser.User) error {
+	current, err := user.GroupIds()
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, name := range []string{"sudo", "docker"} {
+		group, err := osuser.LookupGroup(name)
+		if err != nil {
+			return fmt.Errorf("required host group %s is unavailable: %w", name, err)
+		}
+		if !slices.Contains(current, group.Gid) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) != 0 {
+		if err := exec.CommandContext(ctx, "/usr/sbin/usermod", "-aG", strings.Join(missing, ","), user.Username).Run(); err != nil {
+			return fmt.Errorf("add managed vos_support groups: %w", err)
+		}
+	}
+	return nil
+}
+
 func ensureKnockHostAccount(ctx context.Context) error {
 	knockSudoMu.Lock()
 	defer knockSudoMu.Unlock()
@@ -78,6 +102,9 @@ func ensureKnockHostAccount(ctx context.Context) error {
 	fields := strings.Fields(string(status))
 	if err != nil || len(fields) < 2 || fields[0] != managedKnockUser || fields[1] != "L" {
 		return errors.New("the managed vos_support password must be locked")
+	}
+	if err := ensureKnockHostGroups(ctx, user); err != nil {
+		return err
 	}
 	if knockPasswordlessSudo(ctx, managedKnockUser) {
 		return nil
@@ -134,6 +161,18 @@ func knockAccounts(ctx context.Context) ([]knockAccount, bool, error) {
 		return nil, false, errors.New("configure a dedicated non-root user and an absolute knock_authorized_keys file")
 	}
 	return []knockAccount{{name: user, keyFile: key, uid: -1}}, false, nil
+}
+
+func knockEnsureHostAccountCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "ensure-host-account", Short: "Provision the dedicated VOS host support account", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if os.Geteuid() != 0 {
+				return errors.New("host account provisioning requires root")
+			}
+			return ensureKnockHostAccount(cmd.Context())
+		},
+	}
 }
 
 func knockAccountsCommand() *cobra.Command {
