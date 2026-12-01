@@ -105,6 +105,7 @@ args=(
     --setenv="KNOCK_CONFIG_KEY_FILE=$managed/config-key"
     --setenv="KNOCK_ENCRYPTED_RELAY_CONFIG=$sealed"
     --setenv="KNOCK_SSH_TARGET=127.0.0.1:22182"
+    --setenv="KNOCK_HOST_PREFLIGHT_SOCKET=$managed/preflight.sock"
     --setenv="KNOCK_SSH_KEYS_DIR=$ssh_runtime/keys"
 )
 if [[ "$state" == /* ]]; then
@@ -114,5 +115,10 @@ KNOCK_API_URL_FILE="$managed/control-url" KNOCK_API_CA_FILE="$managed/control-ca
     KNOCK_DEVICE_TOKEN_FILE="$managed/device-token" "$managed/frpc" knock list >/dev/null
 systemd-run --quiet --unit vos-knock-watcher --collect --property Restart=on-failure \
     "${args[@]}" "$managed/frpc" knock watch-ssh
+for attempt in {1..20}; do
+    [[ ! -S "$managed/preflight.sock" ]] || break
+    sleep .1
+done
+[[ -S "$managed/preflight.sock" ]]
 systemctl is-active --quiet vos-knock-watcher.service
 echo "V-Knock host agent running for vos_support"

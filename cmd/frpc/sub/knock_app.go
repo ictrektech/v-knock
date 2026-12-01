@@ -47,7 +47,7 @@ func knockAppCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			handler := &knockApp{userinfo: userinfo.String(), historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
+			handler := &knockApp{userinfo: userinfo.String(), preflight: os.Getenv(knockPreflightEnv), historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
 				Timeout:       4 * time.Second,
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}}
@@ -77,6 +77,7 @@ type knockApp struct {
 	client      *http.Client
 	historyFile string
 	historyMu   sync.Mutex
+	preflight   string
 }
 
 func (a *knockApp) checkAdmin(r *http.Request) bool {
@@ -136,11 +137,19 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/sessions" && r.Method == http.MethodGet:
 		a.sessionRequest(w, r, "", nil)
 	case path == "/sessions/start-ssh" && r.Method == http.MethodPost:
+		if !verifyKnockHost(r.Context(), a.preflight) {
+			appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
+			return
+		}
 		a.sessionRequest(w, r, "/start-ssh", http.MaxBytesReader(w, r.Body, 1024))
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/sessions/"):
 		id, action, ok := strings.Cut(strings.TrimPrefix(path, "/sessions/"), "/")
 		if !ok || !knockSessionID.MatchString(id) || (action != "approve-ssh" && action != "deny" && action != "end") {
 			appError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		if action == "approve-ssh" && !verifyKnockHost(r.Context(), a.preflight) {
+			appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
 			return
 		}
 		a.sessionRequest(w, r, "/"+id+"/"+action, nil)

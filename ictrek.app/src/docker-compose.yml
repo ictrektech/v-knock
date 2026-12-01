@@ -2,6 +2,7 @@ x-v-knock: &v-knock
   command: ["knock", "app"]
   restart: unless-stopped
   environment:
+    KNOCK_HOST_PREFLIGHT_SOCKET: /var/run/vos/apps/com.ictrek.v-knock/managed/preflight.sock
     KNOCK_APP_LISTEN: "0.0.0.0:8096"
     KNOCK_VOS_USERINFO: "http://${VOS_HOST_GW_IP}:${VOS_API_GW_PORT_INTERNAL:-1182}/v1000/oauth2/userinfo"
     KNOCK_API_URL_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/control-url

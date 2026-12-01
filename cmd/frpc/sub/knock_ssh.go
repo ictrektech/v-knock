@@ -87,16 +87,6 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if err != nil || webTarget.Port() != 1180 {
 		return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
 	}
-	accounts, managed, err := knockAccounts(parent)
-	if err != nil {
-		return err
-	}
-	var users []string
-	if managed {
-		for _, account := range accounts {
-			users = append(users, account.name)
-		}
-	}
 	relay, custom, err := loadKnockRelay()
 	if err != nil {
 		return err
@@ -153,6 +143,24 @@ func serveKnockSSH(parent context.Context, id string) error {
 	configuredEnd := now.Add(time.Duration(session.DurationMinutes) * time.Minute)
 	if session.ExpiresAt.After(configuredEnd.Add(time.Minute)) {
 		return errors.New("approved SSH expiry exceeds the authorized duration")
+	}
+	if os.Getenv(knockPreflightEnv) != "" {
+		check, cancel := context.WithTimeout(parent, 4*time.Second)
+		err := ensureKnockHostAccount(check)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	accounts, managed, err := knockAccounts(parent)
+	if err != nil {
+		return err
+	}
+	var users []string
+	if managed {
+		for _, account := range accounts {
+			users = append(users, account.name)
+		}
 	}
 	keyExpiry := session.ExpiresAt
 	if session.Initiator == "developer" && session.AccessStartedAt == nil {
@@ -258,6 +266,13 @@ func knockWatchSSHCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			if path := os.Getenv(knockPreflightEnv); path != "" {
+				closeSocket, err := listenKnockPreflight(ctx, path)
+				if err != nil {
+					return err
+				}
+				defer closeSocket()
+			}
 			poll := time.NewTicker(time.Second)
 			defer poll.Stop()
 			attempted := make(map[string]bool)

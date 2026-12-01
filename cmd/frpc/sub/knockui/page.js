@@ -40,6 +40,7 @@ const acting = new Set();
 let renderedSessions = '';
 let relayMode;
 let notice;
+let actionNotice = false;
 
 function renderLanguage() {
   document.documentElement.lang = locale;
@@ -90,7 +91,8 @@ class UiError extends Error {
   }
 }
 
-function setNotice(error) {
+function setNotice(error, fromAction = false) {
+  actionNotice = Boolean(error) && fromAction;
   notice = error && (error.labels || ['连接失败，请稍后重试。', 'Connection failed. Try again shortly.']);
   renderLanguage();
 }
@@ -130,6 +132,10 @@ async function api(path, method='GET', body) {
     headers:{Authorization:'Bearer '+authorization, ...(body ? {'Content-Type':'application/json'} : {})},
     body:body && JSON.stringify(body),signal:AbortSignal.timeout(9000)});
   if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    if (result.error === 'support_host_not_ready') {
+      throw new UiError('宿主机协助环境检查失败。请联系部署管理员检查宿主机代理、vos_support 权限和本机服务。','Host preflight failed. Ask your deployment administrator to check the host agent, vos_support permissions, and local services.');
+    }
     const errors = {
       403:['需要 VOS 管理员权限。','A VOS administrator is required.'],
       409:['该操作与当前状态冲突，或请求已超时。','This action conflicts with the session state or has expired.'],
@@ -260,18 +266,19 @@ async function refresh() {
       renderedSessions = signature;
       render();
     }
-    setNotice(offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined);
+    if (!actionNotice) setNotice(offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined);
   } catch(err) { setNotice(err); }
   finally { refreshing=false; }
 }
 async function act(key, fn) {
   if (acting.has(key)) return;
   acting.add(key);
+  setNotice(undefined);
   render();
   try {
     await fn();
     await refresh();
-  } catch(err) { setNotice(err); }
+  } catch(err) { setNotice(err, true); }
   finally { acting.delete(key);render(); }
 }
 const presets = document.querySelectorAll('[data-duration]');

@@ -72,9 +72,18 @@ host as root and provides the device enrollment fields on stdin.
 The JSON fields are `control_url` (HTTPS URL), `control_ca` (PEM), `device_token`
 and `config_key` (Base64-encoded relay key). The script creates the locked
 `vos_support` account, verifies noninteractive sudo and launches a
-key-only loopback listener and the watcher. The developer uses `sudo docker`
-for Docker operations. Authorizing a session grants administrator access.
-The session key is revoked at the end. The enrollment files, host key and
+key-only loopback listener and the watcher. Before the VOS app sends a customer request
+or approves a developer offer, the watcher checks the local SSH and VOS services.
+It recreates a missing locked `vos_support` account and restores the managed
+passwordless sudo rule if it was removed. An existing account or sudo rule
+that conflicts with the managed configuration requires operator action.
+The developer uses `sudo docker` for Docker operations. The sudo rule persists.
+The session key and both relay mappings are revoked at the end.
+The existing authenticated `POST /app/com.ictrek.v-knock/api/knock/sessions/start-ssh`
+and `POST /app/com.ictrek.v-knock/api/knock/sessions/{id}/approve-ssh` request bodies
+and successful responses are unchanged. HTTP 503 with
+`{"error":"support_host_not_ready"}` means the host check failed and the action
+was never sent to the control server. Check the host agent and local setup before retrying. The enrollment files, host key and
 services are in runtime storage and require provisioning again after reboot.
 
 Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH

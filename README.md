@@ -70,4 +70,4 @@ GitHub Actions uses `FRPS_CONFIG` and `KNOCK_CONFIG_KEY` to seal relay defaults.
 
 Finished sessions are saved on the device in the VOS app data volume for access across upgrades and when the support service is unreachable.
 
-Managed hosts authorize the dedicated `vos_support` account with a temporary SSH public key, then remove it at session end. The GitHub release includes the host provisioning script.
+Managed hosts authorize the dedicated `vos_support` account with a temporary SSH public key, then remove it at session end. The GitHub release includes the host provisioning script. Before submitting support, V-Knock checks the VOS host and restores a missing managed account or sudo rule. The sudo rule persists across sessions.
