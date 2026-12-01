@@ -90,8 +90,12 @@ def build(output_dir, version, images):
                     raise SystemExit("Unrendered compose image variables")
                 if b"external: true" not in content or b"aliases: [v-knock]" not in content:
                     raise SystemExit("Missing VOS external network and app alias")
+                if b"PathPrefix(`/app/com.ictrek.v-knock/`)" not in content or (
+                    b"/#/app/app-drawer/com.ictrek.v-knock/remote-support" not in content
+                ):
+                    raise SystemExit("Invalid VOS app gateway routes")
             if name == "routers.yml" and (b"entry-point: true" not in content or b"embed: true" not in content or
-                                         b"/app/${APP_ID}/" not in content):
+                                         b"/app/com.ictrek.v-knock/" not in content):
                 raise SystemExit("Invalid remote support page entry")
             if b"__APP_VERSION__" in content:
                 raise SystemExit(f"Unrendered version in {name}")

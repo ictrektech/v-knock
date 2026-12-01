@@ -20,17 +20,17 @@ x-v-knock: &v-knock
   labels:
     - "traefik.enable=true"
     - "traefik.docker.network=vos_default"
-    - "traefik.http.routers.v-knock.rule=PathPrefix(`/app/${APP_ID}/`)"
+    - "traefik.http.routers.v-knock.rule=PathPrefix(`/app/com.ictrek.v-knock/`)"
     - "traefik.http.routers.v-knock.entrypoints=web"
     - "traefik.http.routers.v-knock.middlewares=v-knock-strip"
-    - "traefik.http.middlewares.v-knock-strip.stripprefix.prefixes=/app/${APP_ID}"
+    - "traefik.http.middlewares.v-knock-strip.stripprefix.prefixes=/app/com.ictrek.v-knock"
     - "traefik.http.routers.v-knock.service=v-knock"
-    - "traefik.http.routers.v-knock-entry.rule=Path(`/app/${APP_ID}/`) && HeaderRegexp(`Sec-Fetch-Dest`, `^document$`)"
+    - "traefik.http.routers.v-knock-entry.rule=Path(`/app/com.ictrek.v-knock/`) && HeaderRegexp(`Sec-Fetch-Dest`, `^document$`)"
     - "traefik.http.routers.v-knock-entry.entrypoints=web"
     - "traefik.http.routers.v-knock-entry.middlewares=v-knock-entry"
     - "traefik.http.routers.v-knock-entry.service=v-knock"
-    - "traefik.http.middlewares.v-knock-entry.redirectregex.regex=^https?://([^/]+)/app/${APP_ID}/?$"
-    - "traefik.http.middlewares.v-knock-entry.redirectregex.replacement=https://$${1}${ROUTER_HASH_PATH}"
+    - "traefik.http.middlewares.v-knock-entry.redirectregex.regex=^https?://([^/]+)/app/com\\.ictrek\\.v-knock/?$"
+    - "traefik.http.middlewares.v-knock-entry.redirectregex.replacement=https://$${1}/#/app/app-drawer/com.ictrek.v-knock/remote-support"
     - "traefik.http.services.v-knock.loadbalancer.server.port=8096"
 
 services:

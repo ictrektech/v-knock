@@ -1,3 +1,4 @@
+router-type: structured
 routers:
   - id: remote-support
     kind: page
@@ -6,7 +7,7 @@ routers:
       en: Remote Support
     icon: lucide:life-buoy
     order: 210
-    iframe-src: /app/${APP_ID}/
+    iframe-src: /app/com.ictrek.v-knock/
     keep-alive: true
     entry-point: true
     embed: true
