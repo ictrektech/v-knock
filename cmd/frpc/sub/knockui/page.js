@@ -13,6 +13,7 @@ const strings = {
   'port-label': ['端口','Port'], 'relay-token-label': ['新中继令牌','New relay token'],
   'relay-save': ['保存新配置','Save replacement'], 'relay-reset': ['恢复默认','Restore default'],
   'access-notice': ['协助期间将允许通过 vos_support 使用管理员权限。','During support, the vos_support SSH account has administrator privileges.'],
+  'declined-notice': ['最近一次协助请求已被开发者拒绝。可以再次发起。','A developer declined your latest support request. You can request support again.'],
   'api-title': ['API 与使用说明','API and help'],
   'summary-incoming': ['待批准','Awaiting approval'], 'summary-active': ['未结束','Open sessions'],
   'active-title': ['当前协助','Open sessions'],
@@ -20,7 +21,7 @@ const strings = {
   'unit-min': ['分钟','Minutes'], 'unit-hour': ['小时','Hours'],
   'custom-duration-label': ['自定义时长','Custom duration'],
   'start-help': ['选定工作时长后发起，开发者接单时开始计时。','Choose a work duration. The timer begins when a developer claims your request.'],
-  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、GET api/knock/history（本机已结束的记录）、POST api/knock/sessions/start-ssh（duration_minutes 为正整数分钟）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, GET api/knock/history (local completed sessions), POST api/knock/sessions/start-ssh (duration_minutes: positive whole minutes), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
+  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。对方拒绝时页面会提示，也可以再次发起。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、GET api/knock/history（本机已结束的记录）、POST api/knock/sessions/start-ssh（duration_minutes 为正整数分钟）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. If the request is declined, the app shows the result and you can try again. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, GET api/knock/history (local completed sessions), POST api/knock/sessions/start-ssh (duration_minutes: positive whole minutes), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
 };
 const states = {
   pending: ['等待开发者接单','Waiting for a developer'], requested: ['等待您批准','Waiting for your approval'],
@@ -169,6 +170,10 @@ function render() {
     else if (!offline) lists[bucket].push(session);
   }
   lists.history = Array.from(terminal.values()).sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const latestRequest = [...sessions, ...lists.history]
+    .filter(item => item.initiator === 'customer')
+    .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  byID('declined-notice').hidden = latestRequest?.state !== 'denied';
   byID('incoming-count').textContent = lists.incoming.length;
   byID('active-count').textContent = lists.active.length;
   byID('start-button').disabled = !loaded || offline || acting.has('start');

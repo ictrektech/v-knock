@@ -69,7 +69,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
 #relay label { display: grid; gap: 4px; }
 #relay-mode, #api-reference { color: var(--muted); margin: 10px 0 0; }
 #api-reference { white-space: pre-line; overflow-wrap: anywhere; }
-#message { padding: 10px 13px; margin-bottom: 16px; color: var(--danger); background: var(--danger-bg); border-radius: 10px; }
+#message, #declined-notice { padding: 10px 13px; margin-bottom: 16px; color: var(--danger); background: var(--danger-bg); border-radius: 10px; }
 @media (max-width: 750px) {
   .workspace, .secondary-panels { grid-template-columns: 1fr; }
   .workspace { gap: 12px; }

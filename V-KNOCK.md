@@ -8,7 +8,10 @@ The normal `frpc -c frpc.toml` command retains the upstream relay behavior.
 
 - Customer starts support with a work duration chosen in minutes or hours. The authorization
   starts when a developer claims the request with their public key. The
-  claim window is 30 minutes from request creation.
+  claim window is 30 minutes from request creation. If a developer declines
+  the request, the main page displays a notification and the device keeps the
+  denied entry in its history. The customer can submit a new request immediately.
+  Existing session and history APIs report the result as `state: "denied"`.
 - A developer offers support with their public key and requested duration.
   A developer can offer support only for a device they have supported
   before. The customer has 30 minutes to approve or decline the stated
