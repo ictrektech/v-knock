@@ -12,8 +12,8 @@ Incoming offers and open sessions have separate queues. Choose a 15, 30 or 60 mi
 
 ## Screenshot
 
-![V-Knock 0.0.2 with an incoming offer, the request form and an active session.](docs/screenshots/client-en.png)
-V-Knock 0.0.2 with an incoming offer, the request form and an active session.
+![V-Knock 0.0.5 with two incoming offers, an open session and the minutes or hours selector.](docs/screenshots/client-en.png)
+V-Knock 0.0.5 with two incoming offers, an open session and the minutes or hours selector.
 
 ## Request support from the device
 

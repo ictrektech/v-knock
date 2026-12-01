@@ -11,8 +11,8 @@ V-Knock 可通过 VOS 应用管理安装、启停和升级，无 PGV 依赖。
 
 ## 界面截图
 
-![V-Knock 0.0.2 显示待批准请求、发起协助入口和正在进行的会话。](docs/screenshots/client-zh.png)
-V-Knock 0.0.2 显示待批准请求、发起协助入口和正在进行的会话。
+![V-Knock 0.0.5 显示多条待批准请求、当前协助和分钟／小时选择。](docs/screenshots/client-zh.png)
+V-Knock 0.0.5 显示多条待批准请求、当前协助和分钟／小时选择。
 
 ## 客户主动发起
 
