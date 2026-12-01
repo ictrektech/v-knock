@@ -7,10 +7,10 @@
             <span class="hamburger-icon">&#9776;</span>
           </button>
           <div class="logo-wrapper">
-            <LogoIcon class="logo-icon" />
+            <img :src="knockLogo" class="logo-icon" alt="" />
           </div>
           <span class="divider">/</span>
-          <span class="brand-name">frp</span>
+          <span class="brand-name">V-Knock</span>
           <span class="badge">Client</span>
         </div>
 
@@ -84,7 +84,7 @@ import { useRoute } from 'vue-router'
 import { useDark } from '@vueuse/core'
 import { Moon, Sunny } from '@element-plus/icons-vue'
 import GitHubIcon from './assets/icons/github.svg?component'
-import LogoIcon from './assets/icons/logo.svg?component'
+import knockLogo from './assets/v-knock.png'
 import { useResponsive } from './composables/useResponsive'
 
 const route = useRoute()

@@ -1,38 +1,86 @@
 # V-Knock device client
 
 V-Knock is the VOS device-side integration for
-[Knock](https://github.com/huluxiaohuowa/knock). This first development version
-adds a `knock` command to the upstream 0.67.0 client. Running the regular
-`frpc -c frpc.toml` command uses the original relay behavior.
+[Knock](https://github.com/huluxiaohuowa/knock), built on FRP v0.72.0.
+The normal `frpc -c frpc.toml` command retains the upstream relay behavior.
 
-Set `KNOCK_API_URL` to the HTTPS address of the Knock service. For local
-integration tests, loopback HTTP is also accepted. Set
-`KNOCK_DEVICE_TOKEN` through the deployment's secret mechanism. The token
-authorizes the device-side API and is independent of the original relay token.
-The CLI verifies HTTPS normally and refuses redirects.
+## Device operations
+
+- Customer starts support with a duration of 1–120 minutes. The authorization
+  starts immediately. When the assigned developer claims the request with
+  their public key, the device can begin the session automatically.
+- A developer offers support with their public key and requested duration.
+  The customer sees a pending request. On approval the customer selects an
+  access duration at or below the requested limit.
+- Both parties see the same session ID and six-digit pairing code. The code
+  is for confirmation and is never entered. Access ends when the selected
+  time runs out or the customer ends the session.
+
+During development, device operations are available as commands:
 
 ```sh
-frpc knock start
+frpc knock start-ssh 30
 frpc knock list
-frpc knock approve SESSION_ID
+frpc knock approve-ssh SESSION_ID 15
 frpc knock deny SESSION_ID
 frpc knock end SESSION_ID
 ```
 
-`start` creates a 30-minute pending request. An authorized developer requests
-access through the Knock API. The device can then approve or deny the request,
-or end an active session. Each successful command prints the API JSON response.
-See the [server API reference](https://github.com/huluxiaohuowa/knock/blob/main/KNOCK.md)
-for roles, status values and errors. The device CLI handles the consent workflow.
-The VOS app page, packaging, and session-specific tunnel are future work.
+Run the device watcher once under a supervisor using `frpc knock watch-ssh`.
+Use `frpc knock serve-ssh SESSION_ID` for a single supervised session.
+The watcher only activates a session after the API marks it approved. The
+session scopes the developer key to a dedicated SSH endpoint. It adds an
+expiry to the key and removes it when the proxy has closed. The developer
+retains their private key. When configured, the VOS HTTPS endpoint on
+1180 is forwarded through its own temporary relay port. The VOS login
+continues to apply and the browser validates the VOS endpoint certificate.
+Keep access to the relay range limited to the intended operators.
+
+## Provisioning
+
+The installer supplies `KNOCK_API_URL` (HTTPS, loopback HTTP for tests),
+`KNOCK_DEVICE_TOKEN` through the deployment secret mechanism, and
+`KNOCK_RELAY_CONFIG_FILE` as a protected file in FRP's client configuration
+format. This file sets the relay hostname and port, relay credentials and TLS
+policy. `-c` is a development fallback when no managed relay file is set.
+Use a managed hostname or update the protected configuration to move the
+default relay. New sessions pick up the new configuration. The build and
+release artifacts contain no live relay token.
+
+Set `KNOCK_SSH_TARGET` to a dedicated loopback IP and port of a key-only SSH
+listener. Prefer port 22 when the dedicated listener can bind that port.
+Permit only the dedicated non-root `KNOCK_SSH_USER` account there, disable
+password and keyboard-interactive authentication, and point that listener
+at the separate `KNOCK_SSH_KEY_FILE` absolute path named
+`knock_authorized_keys`. The parent directory belongs to that account or
+an appropriate system service user. The watcher needs write access there and must use the SSH listener’s local timezone.
+Never point the watcher at the system's existing authorized-keys file.
+Set `KNOCK_WEB_TARGET` to the VOS gateway IP and port 1180 when appropriate.
+No PGV dependency is required.
+
+For an optional custom relay, configure a writable, private
+`KNOCK_RELAY_OVERRIDE_FILE` absolute path ending in .json. Use
+`frpc knock relay status` to get only `{"mode":"default"}` or
+`{"mode":"custom"}`. `frpc knock relay set` reads `host`, `port` and
+`token` from a JSON object on stdin, writes the private config atomically
+and emits no stored values. `frpc knock relay reset` restores the managed
+default. The custom relay must implement the Knock dynamic port allocation
+protocol used by this client. CLI settings support the planned write-only
+VOS advanced settings section.
+
+The [API reference](https://github.com/huluxiaohuowa/knock/blob/main/KNOCK.md)
+covers routes, enums, constraints and terminal behavior. The installed
+VOS page, packaging and per-device identity enrollment are separate delivery
+work for this development branch.
 
 ## 简体中文
 
-V-Knock 是 VOS 设备侧协助组件。当前开发版在上游客户端中加入
-`frpc knock` 子命令。原有客户端配置和启动命令继续适用。
+客户可主动发起协助并选定时长，开发者接单后直接进入授权流程。开发者也可
+主动发起，客户在设备侧批准并设置时长。双方通过会话 ID 和六位配对码确认
+对应关系，无需手输。SSH 用开发者自持私钥配合限时公钥登录；启用后也可打开
+1180 的 VOS 页面。设备端仍然使用原有的 VOS 登录。协助结束或到期时，
+设备停止临时转发并撤销公钥。
 
-通过 HTTPS 配置 `KNOCK_API_URL`，由部署环境注入
-`KNOCK_DEVICE_TOKEN`。设备侧用 `start` 发起会话，使用 `list` 查看
-状态。开发者申请后用 `approve` 或 `deny` 处理，也可以用 `end`
-结束。默认有效期为 30 分钟。HTTP 路由、状态和错误码见上面的服务端
-API 文档。
+默认中继由部署方通过受保护的配置文件预置。更换默认服务器时更新受管地址
+或预置配置即可。高级设置的 CLI 只报告默认或自定义状态，保存与重置接口均
+不回显已有内容。运行环境和命令见上文。此组件无需 PGV。
