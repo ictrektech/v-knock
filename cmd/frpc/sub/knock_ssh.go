@@ -49,6 +49,7 @@ type approvedSSH struct {
 	Initiator       string     `json:"initiator"`
 	DurationMinutes int        `json:"duration_minutes"`
 	RelayPort       int        `json:"relay_port"`
+	ResumeSupported bool       `json:"resume_supported"`
 	AccessStartedAt *time.Time `json:"access_started_at"`
 }
 
@@ -108,7 +109,9 @@ func serveKnockSSH(parent context.Context, id string) error {
 		return err
 	}
 	now := time.Now()
-	if session.State != "approved" || !now.Before(session.ExpiresAt) {
+	resumable := session.ResumeSupported && !custom
+	if (session.State != "approved" && !(resumable && (session.State == "ready" || session.State == "reconnecting"))) ||
+		!now.Before(session.ExpiresAt) {
 		return errors.New("an active, approved SSH session is required")
 	}
 	if session.DurationMinutes < 1 || int64(session.DurationMinutes) > math.MaxInt64/int64(time.Minute) {
@@ -123,6 +126,20 @@ func serveKnockSSH(parent context.Context, id string) error {
 	}
 	if session.RelayPort != 0 && !custom {
 		relay.ServerPort = session.RelayPort
+	}
+	var credential struct {
+		Token string `json:"token"`
+	}
+	if resumable {
+		var response bytes.Buffer
+		if err := knockRequest(parent, "POST", sessionsPath+"/"+id+"/resume", nil, &response); err != nil {
+			return err
+		}
+		if json.Unmarshal(response.Bytes(), &credential) != nil || len(credential.Token) != 64 {
+			return errors.New("invalid support relay credential")
+		}
+		keepTrying := false
+		relay.LoginFailExit = &keepTrying
 	}
 	// The detached FRP client keeps this session's chosen relay for every reconnect.
 	relay.WebServer.Port = 0
@@ -148,7 +165,13 @@ func serveKnockSSH(parent context.Context, id string) error {
 		return err
 	}
 	sshTarget := bridge.Addr().(*net.TCPAddr).AddrPort()
-	proxies := []v1.ProxyConfigurer{knockTCPProxy(name, sshTarget), knockTCPProxy(name+"-web", webTarget)}
+	sshProxy := knockTCPProxy(name, sshTarget)
+	webProxy := knockTCPProxy(name+"-web", webTarget)
+	if credential.Token != "" {
+		sshProxy.Metadatas = map[string]string{"knock_resume_token": credential.Token}
+		webProxy.Metadatas = map[string]string{"knock_resume_token": credential.Token}
+	}
+	proxies := []v1.ProxyConfigurer{sshProxy, webProxy}
 	configSource := source.NewConfigSource()
 	if err := configSource.ReplaceAll(proxies, nil); err != nil {
 		return err
@@ -207,22 +230,24 @@ func serveKnockSSH(parent context.Context, id string) error {
 		defer close(done)
 		relayError = service.Run(ctx)
 	}()
-	err = monitorKnockSSH(ctx, service, done, session, name, accounts[0].name, users, target, webTarget, host)
+	err = monitorKnockSSH(ctx, service, done, session, name, accounts[0].name, users, target, webTarget, host, resumable)
 	cancel()
 	closeBridge()
 	<-done
 	// Report a terminal session after withdrawing this process's key and tunnel.
 	err = errors.Join(err, removeKey())
-	report, stop := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
-	defer stop()
-	_ = knockRequest(report, "POST", sessionsPath+"/"+id+"/end", nil, io.Discard)
+	if !resumable {
+		report, stop := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
+		defer stop()
+		_ = knockRequest(report, "POST", sessionsPath+"/"+id+"/end", nil, io.Discard)
+	}
 	if ctxErr := parent.Err(); err == nil && relayError != nil && ctxErr == nil && !errors.Is(relayError, context.DeadlineExceeded) && !errors.Is(relayError, context.Canceled) {
 		return relayError
 	}
 	return err
 }
 
-func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan struct{}, session approvedSSH, name string, user string, users []string, target, webTarget netip.AddrPort, host string) error {
+func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan struct{}, session approvedSSH, name string, user string, users []string, target, webTarget netip.AddrPort, host string, resumable bool) error {
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
 	started := time.Now()
@@ -235,7 +260,7 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 			return nil
 		case <-poll.C:
 			deadline := time.Now().Add(knockSSHProbeTimeout)
-			if !lastHeartbeat.IsZero() {
+			if !resumable && !lastHeartbeat.IsZero() {
 				if cutoff := lastHeartbeat.Add(knockSSHHeartbeatGrace); cutoff.Before(deadline) {
 					deadline = cutoff
 				}
@@ -251,7 +276,7 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 				// Keep checking for cancellation while FRP is reconnecting.
 				var current approvedSSH
 				current, err = readSSHSession(probe, session.ID)
-				if err == nil && current.State != "approved" && current.State != "ready" {
+				if err == nil && current.State != "approved" && current.State != "ready" && current.State != "reconnecting" {
 					err = errKnockSessionUnavailable
 				}
 			}
@@ -264,7 +289,7 @@ func monitorKnockSSH(ctx context.Context, service *client.Service, done <-chan s
 				lastHeartbeat = now
 				continue
 			}
-			if canRetryKnockSSH(now, started, lastHeartbeat, err) {
+			if canRetryKnockSSHUntil(now, started, lastHeartbeat, err, resumable) {
 				continue
 			}
 			if err == nil {
@@ -299,11 +324,18 @@ func pulseKnockSSH(ctx context.Context, id, user string, users []string, host st
 }
 
 func canRetryKnockSSH(now, started, lastHeartbeat time.Time, err error) bool {
+	return canRetryKnockSSHUntil(now, started, lastHeartbeat, err, false)
+}
+
+func canRetryKnockSSHUntil(now, started, lastHeartbeat time.Time, err error, resumable bool) bool {
 	var rejected knockStatusError
 	if errors.Is(err, errKnockSessionUnavailable) ||
 		(errors.As(err, &rejected) && rejected != http.StatusRequestTimeout &&
 			rejected != http.StatusTooManyRequests && rejected < 500) {
 		return false
+	}
+	if resumable {
+		return true
 	}
 	if lastHeartbeat.IsZero() {
 		return now.Sub(started) < knockSSHReadyWait
@@ -329,6 +361,7 @@ func knockWatchSSHCommand() *cobra.Command {
 			poll := time.NewTicker(time.Second)
 			defer poll.Stop()
 			attempted := make(map[string]bool)
+			var running sync.Map
 			var runners sync.WaitGroup
 			defer runners.Wait()
 			for {
@@ -344,16 +377,29 @@ func knockWatchSSHCommand() *cobra.Command {
 					if json.Unmarshal(response.Bytes(), &sessions) != nil || len(sessions) == 0 {
 						continue
 					}
+					_, custom, relayErr := knockRelayFile()
 					for _, session := range sessions {
-						if session.State != "approved" || session.PublicKey == "" ||
-							!knockSessionID.MatchString(session.ID) || attempted[session.ID] {
+						resumable := session.ResumeSupported && relayErr == nil && !custom
+						if session.PublicKey == "" || !knockSessionID.MatchString(session.ID) ||
+							(session.State != "approved" && !(resumable && (session.State == "ready" || session.State == "reconnecting"))) {
 							continue
 						}
-						attempted[session.ID] = true
+						if !resumable && attempted[session.ID] {
+							continue
+						}
+						if _, busy := running.LoadOrStore(session.ID, true); busy {
+							continue
+						}
+						if !resumable {
+							attempted[session.ID] = true
+						}
 						runners.Go(func() {
+							defer running.Delete(session.ID)
 							if err := serveKnockSSH(ctx, session.ID); err != nil {
 								fmt.Fprintln(cmd.ErrOrStderr(), "Knock SSH activation failed")
-								_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
+								if !resumable {
+									_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
+								}
 							}
 						})
 					}

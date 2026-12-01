@@ -32,14 +32,20 @@ frpc knock end SESSION_ID
 
 Run the device watcher once under a supervisor using `frpc knock watch-ssh`.
 Use `frpc knock serve-ssh SESSION_ID` for a single supervised session.
-The watcher only activates a session after the API marks it approved. The
+The watcher activates approved sessions and resumes authorized sessions
+when the managed relay advertises support for it. The
 session restricts the developer key to its own loopback source address.
 Different developers can work concurrently and are disconnected
 independently. For an established session, the watcher retries temporary
 control-plane failures for approximately eight seconds from the last successful
 heartbeat while the relay is available. An explicit cancellation or the
 authorized end time still stops access. A lost SSH transport can require
-reconnection even when control-plane retries succeed.
+reconnection even when control-plane retries succeed. When the managed relay
+supports resumption, the app keeps retrying until the original authorization
+expires. The session may report `reconnecting` while offline and the
+developer can reconnect using the same SSH and VOS ports after recovery.
+Explicit end and the original expiry still revoke access. Older relays
+and advanced relay overrides retain the short retry window.
 When the operator rolls out a managed relay, a newly approved session
 may carry the optional integer `relay_port` (1–65535) in the Knock session
 response. The client applies that FRP listener port for this session and
@@ -47,6 +53,10 @@ its reconnects. The server address, credentials and TLS settings still
 come from the managed config. If the field is absent or the relay is
 explicitly overridden, the client uses its configured listener port.
 Developers keep using the SSH and VOS ports shown for the session.
+An eligible device session also reports `resume_supported: true` when
+resumption is enabled. The host agent uses this capability automatically.
+The browser uses the same VOS app endpoints for `reconnecting` sessions.
+The relay credential stays with the host agent.
 The watcher adds an expiry to each key and removes the key
 when its proxy closes. The developer retains their private key. The VOS
 HTTPS endpoint on 1180 is forwarded through its own temporary relay port. The VOS login

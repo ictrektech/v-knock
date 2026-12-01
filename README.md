@@ -73,5 +73,7 @@ Finished sessions are saved on the device in the VOS app data volume for access 
 Managed hosts authorize the dedicated `vos_support` account with a temporary SSH public key, then remove it at session end. The managed account joins the host `sudo` and `docker` groups, so a new support login can also run `docker` directly. The GitHub release includes the host provisioning script. Before submitting support, V-Knock checks the VOS host and restores a missing managed account or sudo rule. The sudo rule persists across sessions. If a developer declines your request, the VOS app shows the result and you can request support again. The VOS page shows its own UUID and reports when it receives a developer offer. The VOS app data volume preserves the device UUID. The host installer enables automatic enrollment and watcher recovery after a host restart.
 
 Established sessions tolerate brief Knock control API failures. The watcher retries within the current server’s heartbeat window, while the authorized end time and explicit cancellation still apply.
+With a resumable managed relay, an offline session stays authorized until
+its original expiry. Its two ports work again when the device reconnects.
 
 During a managed relay upgrade, each approved session keeps its assigned relay. Reconnect using the same SSH command or VOS link shown in Knock.

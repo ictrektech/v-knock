@@ -22,11 +22,12 @@ const strings = {
   'unit-min': ['分钟','Minutes'], 'unit-hour': ['小时','Hours'],
   'custom-duration-label': ['自定义时长','Custom duration'],
   'start-help': ['选定工作时长后发起，开发者接单时开始计时。','Choose a work duration. The timer begins when a developer claims your request.'],
-  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。对方拒绝时页面会提示，也可以再次发起。已建立的会话会重试短暂的控制接口故障，授权时间仍按原计划结束。受管中继升级时，已批准的会话保留原中继。会话响应的 relay_port 是可选的 FRP 连接端口（1–65535），应用会据此连接，无须填写。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、GET api/knock/history（本机已结束的记录）、POST api/knock/sessions/start-ssh（duration_minutes 为正整数分钟）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. If the request is declined, the app shows the result and you can try again. Established sessions retry brief control API failures within the original authorized period. Managed relay upgrades keep approved sessions on their assigned relay. The optional session field relay_port (1–65535) is the FRP connection port. The app uses it automatically. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, GET api/knock/history (local completed sessions), POST api/knock/sessions/start-ssh (duration_minutes: positive whole minutes), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
+  'api-reference': ['客户选填工作时长后发起。开发者提交公钥时开始计时。对方拒绝时页面会提示，也可以再次发起。已建立的会话会重试短暂的控制接口故障，授权时间仍按原计划结束。支持恢复的受管中继会返回 reconnecting 状态，设备恢复后使用原来的两个端口。resume_supported 为 true 时表示支持此功能。受管中继升级时，已批准的会话保留原中继。会话响应的 relay_port 是可选的 FRP 连接端口（1–65535），应用会据此连接，无须填写。收到开发者主动请求时，核对配对码和工作时长后批准。设备写入公钥时开始计时。\n在 VOS 应用路径下，管理员可用应用 OAuth Bearer 调用 GET api/knock/sessions、GET api/knock/history（本机已结束的记录）、POST api/knock/sessions/start-ssh（duration_minutes 为正整数分钟）、POST api/knock/sessions/{id}/{approve-ssh|deny|end}。高级中继通过 GET/POST/DELETE api/knock/relay 管理。', 'Select a work duration and request support. Access time begins when a developer submits their public key. If the request is declined, the app shows the result and you can try again. Established sessions retry brief control API failures within the original authorized period. A resumable managed relay reports reconnecting while this device is offline. When resume_supported is true, both original ports are restored after reconnecting. Managed relay upgrades keep approved sessions on their assigned relay. The optional session field relay_port (1–65535) is the FRP connection port. The app uses it automatically. For incoming offers, verify the pairing code and requested duration before approval. Access time begins when the device installs the key.\nUnder the VOS app URL, use an admin application OAuth bearer on GET api/knock/sessions, GET api/knock/history (local completed sessions), POST api/knock/sessions/start-ssh (duration_minutes: positive whole minutes), and POST api/knock/sessions/{id}/{approve-ssh|deny|end}. Manage advanced relay settings via GET/POST/DELETE api/knock/relay.'],
 };
 const states = {
   pending: ['等待开发者接单','Waiting for a developer'], requested: ['等待您批准','Waiting for your approval'],
   approved: ['设备正在准备','Preparing connection'], ready: ['协助进行中','Support in progress'],
+  reconnecting: ['等待设备重连','Waiting for the device to reconnect'],
   denied: ['已拒绝','Declined'], ended: ['已结束','Ended'], expired: ['已超时','Expired'],
 };
 let sessions = [];
@@ -160,7 +161,7 @@ function make(tag,text) {
   item.textContent = text;
   return item;
 }
-function active(session) { return ['pending','requested','approved','ready'].includes(session.state); }
+function active(session) { return ['pending','requested','approved','ready','reconnecting'].includes(session.state); }
 function render() {
   const terminal = new Map(history.map(entry => [entry.id, entry]));
   const lists = {incoming: [], active: [], history: []};
