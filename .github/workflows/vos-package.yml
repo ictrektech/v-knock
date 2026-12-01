@@ -1,0 +1,31 @@
+name: VOS package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build pull package from Feishu
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import json, os, pathlib
+          creds = {key.lower(): os.environ[key] for key in ('FEISHU_APP_ID','FEISHU_APP_SECRET')}
+          if not all(creds.values()):
+              raise SystemExit('Configure the VOS package Feishu credentials')
+          pathlib.Path.home().joinpath('.feishu.components.json').write_text(json.dumps(creds))
+          PY
+          bash ictrek.app/scripts/package.sh --output "$GITHUB_WORKSPACE/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v-knock-vos-package
+          path: release/*_pull.tar
