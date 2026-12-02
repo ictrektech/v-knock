@@ -440,11 +440,17 @@ func knockWatchSSHCommand() *cobra.Command {
 						if _, busy := running.LoadOrStore(session.ID, true); busy {
 							continue
 						}
+						release, ok := lockKnockSession()
+						if !ok {
+							running.Delete(session.ID)
+							continue
+						}
 						if !resumable {
 							attempted[session.ID] = true
 						}
 						runners.Go(func() {
 							defer running.Delete(session.ID)
+							defer release()
 							if err := serveKnockSSH(ctx, session.ID); err != nil {
 								slog.Warn("Knock support failed", "source", "host_agent", "session_id", session.ID, "reason", knockSupportDiagnostic(err))
 								if !resumable {

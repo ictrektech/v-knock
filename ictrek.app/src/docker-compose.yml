@@ -1,7 +1,8 @@
 x-v-knock: &v-knock
   command: ["knock", "app"]
   restart: unless-stopped
-  environment:
+  environment: &v-knock-environment
+    KNOCK_APP_VERSION: "__APP_VERSION__"
     KNOCK_HOST_PREFLIGHT_SOCKET: /var/run/vos/apps/com.ictrek.v-knock/managed/preflight.sock
     KNOCK_APP_LISTEN: "0.0.0.0:8096"
     KNOCK_VOS_USERINFO: "http://${VOS_HOST_GW_IP}:${VOS_API_GW_PORT_INTERNAL:-1182}/v1000/oauth2/userinfo"
@@ -42,10 +43,16 @@ services:
   v-knock-amd:
     <<: *v-knock
     image: ${V_KNOCK_AMD_CPU_IMAGE}
+    environment:
+      <<: *v-knock-environment
+      KNOCK_APP_IMAGE: ${V_KNOCK_AMD_CPU_IMAGE}
     profiles: [amd-cpu]
   v-knock-arm:
     <<: *v-knock
     image: ${V_KNOCK_ARM_CPU_IMAGE}
+    environment:
+      <<: *v-knock-environment
+      KNOCK_APP_IMAGE: ${V_KNOCK_ARM_CPU_IMAGE}
     profiles: [arm-cpu]
 
 networks:

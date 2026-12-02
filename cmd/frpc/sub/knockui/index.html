@@ -14,11 +14,20 @@
     <h1 id="title">远程协助</h1><p id="intro">管理这台设备的限时访问。</p>
     <p id="device-identity" hidden><span id="uuid-label">本机 UUID</span> <code id="device-uuid"></code></p>
   </div>
-  <div class="device-summary" id="device-summary" hidden>
-    <span><b id="incoming-count">0</b><span id="summary-incoming">待批准</span></span>
-    <span><b id="active-count">0</b><span id="summary-active">未结束</span></span>
+  <div class="header-actions">
+    <button type="button" class="secondary" id="about-button">关于</button>
+    <div class="device-summary" id="device-summary" hidden>
+      <span><b id="incoming-count">0</b><span id="summary-incoming">待批准</span></span>
+      <span><b id="active-count">0</b><span id="summary-active">未结束</span></span>
+    </div>
   </div>
 </header>
+<dialog id="about" aria-labelledby="about-title">
+  <h2 id="about-title">关于 V-Knock</h2>
+  <dl><dt id="about-version-label">版本</dt><dd id="about-version"></dd>
+  <dt id="about-image-label">应用镜像</dt><dd><code id="about-image"></code></dd></dl>
+  <form method="dialog"><button id="about-close" class="secondary">关闭</button></form>
+</dialog>
 <p id="message" role="status" hidden></p>
 <p id="declined-notice" role="status" hidden>最近一次协助请求已被开发者拒绝。可以再次发起。</p>
 <div id="content" hidden>

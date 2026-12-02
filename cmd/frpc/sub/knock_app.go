@@ -60,6 +60,11 @@ func knockAppCommand() *cobra.Command {
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}}
 			mux := http.NewServeMux()
+			mux.HandleFunc("GET /about.json", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Cache-Control", "no-store")
+				_ = json.NewEncoder(w).Encode(map[string]string{"version": os.Getenv("KNOCK_APP_VERSION"), "image": os.Getenv("KNOCK_APP_IMAGE")})
+			})
 			mux.Handle("/api/knock/", handler)
 			mux.Handle("/", http.FileServer(http.FS(ui)))
 			server := &http.Server{Addr: address, Handler: mux, ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}

@@ -79,3 +79,22 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
 
 #device-identity { font-size: .82rem; overflow-wrap: anywhere; }
 #device-identity code { user-select: text; }
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: .75rem;
+}
+#about {
+  color: inherit;
+  background: var(--surface, white);
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  padding: 1.5rem;
+  max-width: min(90vw, 35rem);
+  overflow-wrap: anywhere;
+}
+#about::backdrop { background: rgb(0 0 0 / 40%); }
+#about dd { margin: .25rem 0 1rem; }

@@ -9,9 +9,41 @@ config_dir=/etc/vos-knock
 enrollment=$config_dir/enrollment.json
 installed=/usr/local/libexec/vos-knock/install_host.sh
 unit=/etc/systemd/system/vos-knock-host.service
+runtime=/run/vos/apps/com.ictrek.v-knock
+managed=$runtime/managed
+ssh_runtime=/run/v-knock-ssh
+agent=$ssh_runtime/agent
+refresh_unit=/etc/systemd/system/vos-knock-host-refresh.service
+find_container() {
+    docker ps --filter label=io.vos.platform.managed=true \
+        --filter 'label=com.docker.compose.service' --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
+        awk '$2 == "v-knock-amd" || $2 == "v-knock-arm" { print $1 }'
+}
+
 if [[ ${1:-} == --restore && $# == 1 ]]; then
     [[ -f "$enrollment" && ! -L "$enrollment" && $(stat -c "%u:%a" "$enrollment") == 0:600 ]]
     exec < "$enrollment"
+elif [[ ${1:-} == --refresh && $# == 1 ]]; then
+    container=$(find_container)
+    [[ -n "$container" && "$container" != *$'\n'* ]] || exit 0
+    image=$(docker inspect --format '{{.Image}}' "$container")
+    if systemctl is-active --quiet vos-knock-watcher.service && [[ -S "$managed/preflight.sock" ]] &&
+        [[ -f "$agent/image" && $(<"$agent/image") == "$image" ]]; then
+        exit 0
+    fi
+    [[ ! -L "$ssh_runtime" ]] || exit 1
+    install -d -m 0711 "$ssh_runtime"
+    exec 9>"$ssh_runtime/upgrade.lock"
+    flock -n 9 || exit 0
+    if systemctl is-active --quiet vos-knock-watcher.service; then
+        current=$agent
+        [[ -x "$current/frpc" ]] || current=$managed
+        sessions=$(KNOCK_API_URL_FILE="$current/control-url" KNOCK_API_CA_FILE="$current/control-ca.pem" \
+            KNOCK_DEVICE_TOKEN_FILE="$current/device-token" "$current/frpc" knock list) || exit 0
+        busy=$(printf '%s' "$sessions" | python3 -c 'import json,sys; print(any(s["state"] in ("approved", "ready", "reconnecting") for s in json.load(sys.stdin)))')
+        [[ $busy == False ]] || exit 0
+    fi
+    exec "$installed" --restore
 elif [[ $# == 0 ]]; then
     source_path=${BASH_SOURCE[0]:-}
     [[ -f "$source_path" ]] || { echo "Run the V-Knock release installer from its file" >&2; exit 1; }
@@ -59,18 +91,43 @@ WantedBy=multi-user.target
 UNIT
     chmod 0644 "$unit.next"
     mv -f "$unit.next" "$unit"
+    cat > "$refresh_unit" <<'UNIT'
+[Unit]
+Description=Apply V-Knock host agent updates after support drains
+Requires=docker.service
+After=docker.service vos-knock-host.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/vos-knock/install_host.sh --refresh
+TimeoutStartSec=45s
+UNIT
+    cat > /etc/systemd/system/vos-knock-host-refresh.timer <<'TIMER'
+[Unit]
+Description=Check the installed V-Knock application for a host agent update
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=15s
+
+[Install]
+WantedBy=timers.target
+TIMER
     systemctl daemon-reload
     systemctl enable vos-knock-host.service >/dev/null 2>&1
-    systemctl restart vos-knock-host.service
-    echo "V-Knock host agent running for vos_support"
+    systemctl enable --now vos-knock-host-refresh.timer >/dev/null 2>&1
+    if systemctl is-active --quiet vos-knock-watcher.service; then
+        systemctl start --no-block vos-knock-host-refresh.service
+        echo "V-Knock host agent update scheduled after active support ends"
+    else
+        systemctl start vos-knock-host.service
+        echo "V-Knock host agent running for vos_support"
+    fi
     exit 0
 else
     echo "Usage: v-knock-host-install.sh" >&2
     exit 1
 fi
-runtime=/run/vos/apps/com.ictrek.v-knock
-managed=$runtime/managed
-ssh_runtime=/run/v-knock-ssh
 [[ -d "$runtime" && $(findmnt -T "$runtime" -n -o FSTYPE) == tmpfs ]] ||
     { echo "Install V-Knock through VOS first" >&2; exit 1; }
 
@@ -101,10 +158,7 @@ else
     trap - EXIT
 fi
 
-container=$(docker ps --filter label=io.vos.platform.managed=true --filter label=com.docker.compose.service=v-knock-amd --filter status=running --format '{{.ID}}')
-if [[ -z "$container" ]]; then
-    container=$(docker ps --filter label=io.vos.platform.managed=true --filter label=com.docker.compose.service=v-knock-arm --filter status=running --format '{{.ID}}')
-fi
+container=$(find_container)
 [[ -n "$container" && "$container" != *$'\n'* ]] || { echo "Expected one running V-Knock instance" >&2; exit 1; }
 install -d -m 0700 "$managed"
 python3 -c '
@@ -125,11 +179,18 @@ for name, key in (("control-url", "control_url"), ("device-token", "device_token
         handle.write(data[key] + "\n")
     temporary.replace(directory / name)
 ' "$managed"
-docker cp "$container:/usr/bin/frpc" "$managed/frpc"
-chmod 0700 "$managed/frpc"
+[[ ! -L "$ssh_runtime" ]] || exit 1
+install -d -m 0711 "$ssh_runtime"
+install -d -m 0700 "$agent"
+for name in control-url control-ca.pem device-token config-key; do
+    install -m 0600 "$managed/$name" "$agent/$name"
+done
+docker cp "$container:/usr/bin/frpc" "$agent/frpc.next"
+chmod 0700 "$agent/frpc.next"
+mv -f "$agent/frpc.next" "$agent/frpc"
 docker exec "$container" /usr/bin/frpc knock register-device >/dev/null
-"$managed/frpc" knock ensure-host-account
-[[ $("$managed/frpc" knock ssh-users) == "$account" ]]
+"$agent/frpc" knock ensure-host-account
+[[ $("$agent/frpc" knock ssh-users) == "$account" ]]
 
 [[ ! -L "$ssh_runtime" ]] || exit 1
 install -d -m 0711 "$ssh_runtime" "$ssh_runtime/keys" "$ssh_runtime/keys/$account"
@@ -155,20 +216,22 @@ X11Forwarding no
 PermitUserEnvironment no
 CONFIG
 /usr/sbin/sshd -t -f "$ssh_runtime/sshd_config"
-systemctl stop vos-knock-watcher.service vos-knock-sshd.service 2>/dev/null || true
-systemctl reset-failed vos-knock-watcher.service vos-knock-sshd.service 2>/dev/null || true
-systemd-run --quiet --unit vos-knock-sshd --collect --property Restart=on-failure \
-    /usr/sbin/sshd -D -e -f "$ssh_runtime/sshd_config"
+if ! systemctl is-active --quiet vos-knock-sshd.service; then
+    systemctl reset-failed vos-knock-sshd.service 2>/dev/null || true
+    systemd-run --quiet --unit vos-knock-sshd --collect --property Restart=on-failure \
+        /usr/sbin/sshd -D -e -f "$ssh_runtime/sshd_config"
+fi
 
 sealed=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" |
     sed -n 's/^KNOCK_ENCRYPTED_RELAY_CONFIG=//p')
 [[ "$sealed" == v1:* ]]
 state=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/state"}}{{println .Source}}{{end}}{{end}}' "$container")
 args=(
-    --setenv="KNOCK_API_URL_FILE=$managed/control-url"
-    --setenv="KNOCK_DEVICE_TOKEN_FILE=$managed/device-token"
-    --setenv="KNOCK_API_CA_FILE=$managed/control-ca.pem"
-    --setenv="KNOCK_CONFIG_KEY_FILE=$managed/config-key"
+    --setenv="KNOCK_API_URL_FILE=$agent/control-url"
+    --setenv="KNOCK_DEVICE_TOKEN_FILE=$agent/device-token"
+    --setenv="KNOCK_API_CA_FILE=$agent/control-ca.pem"
+    --setenv="KNOCK_CONFIG_KEY_FILE=$agent/config-key"
+    --setenv="KNOCK_HOST_UPGRADE_LOCK=$ssh_runtime/upgrade.lock"
     --setenv="KNOCK_ENCRYPTED_RELAY_CONFIG=$sealed"
     --setenv="KNOCK_SSH_TARGET=127.0.0.1:22182"
     --setenv="KNOCK_HOST_PREFLIGHT_SOCKET=$managed/preflight.sock"
@@ -177,14 +240,17 @@ args=(
 if [[ "$state" == /* ]]; then
     args+=(--setenv="KNOCK_RELAY_OVERRIDE_FILE=$state/relay-override.json")
 fi
-KNOCK_API_URL_FILE="$managed/control-url" KNOCK_API_CA_FILE="$managed/control-ca.pem" \
-    KNOCK_DEVICE_TOKEN_FILE="$managed/device-token" "$managed/frpc" knock list >/dev/null
+KNOCK_API_URL_FILE="$agent/control-url" KNOCK_API_CA_FILE="$agent/control-ca.pem" \
+    KNOCK_DEVICE_TOKEN_FILE="$agent/device-token" "$agent/frpc" knock list >/dev/null
+systemctl stop vos-knock-watcher.service 2>/dev/null || true
+systemctl reset-failed vos-knock-watcher.service 2>/dev/null || true
 systemd-run --quiet --unit vos-knock-watcher --collect --property Restart=on-failure \
-    "${args[@]}" "$managed/frpc" knock watch-ssh
+    "${args[@]}" "$agent/frpc" knock watch-ssh
 for attempt in {1..20}; do
     [[ ! -S "$managed/preflight.sock" ]] || break
     sleep .1
 done
 [[ -S "$managed/preflight.sock" ]]
 systemctl is-active --quiet vos-knock-watcher.service
+docker inspect --format '{{.Image}}' "$container" > "$agent/image"
 echo "V-Knock host agent running for vos_support"

@@ -80,3 +80,9 @@ interruptions. An administrator's end request has `source=vos_admin`;
 the agent records interruptions as `source=host_agent`.
 
 During a managed relay upgrade, each approved session keeps its assigned relay. Reconnect using the same SSH command or VOS link shown in Knock.
+
+### App and host agent updates
+
+Open **About** in the app header to see the installed V-Knock version and running image. V-Knock releases use the corresponding Knock server version.
+
+After installing the V-Knock host installer for this version, the host checks for app image updates and switches its support agent after existing sessions finish. The VOS app UI can update separately while the host still carries the original SSH and VOS connections.

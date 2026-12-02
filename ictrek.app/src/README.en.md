@@ -14,3 +14,9 @@ active mode and accepts a new configuration or restores the default.
 Open **API and help** in the app for its device API. The app requires no PGV.
 
 Finished sessions are saved on this device and retained across ordinary VOS upgrades.
+
+### About and upgrades
+
+Open **About** in the app header to see version `__APP_VERSION__` and the running image. The app serves this metadata as JSON at `GET about.json` relative to its VOS app page. The response has string fields `version` and `image`; it includes build metadata only and does not require an app bearer token.
+
+Once the current host installer has been run, the host defers replacing its support agent while a session is active. The VOS app can update while the old agent carries both existing connections.
