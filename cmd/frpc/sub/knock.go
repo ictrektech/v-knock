@@ -46,6 +46,7 @@ func init() {
 		knockAppCommand(),
 		knockDeviceUUIDCommand(),
 		knockRegisterDeviceCommand(),
+		knockEnrollDeviceCommand(),
 	)
 	rootCmd.AddCommand(knock)
 }
@@ -77,6 +78,22 @@ func sendKnockRequest(cmd *cobra.Command, method, path string) error {
 }
 
 func knockRequest(ctx context.Context, method, path string, body io.Reader, output io.Writer) error {
+	token := os.Getenv("KNOCK_DEVICE_TOKEN")
+	if file := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("device authentication is not provisioned")
+		}
+		token = strings.TrimSpace(string(raw))
+	}
+	if token == "" {
+		return fmt.Errorf("KNOCK_DEVICE_TOKEN is required")
+	}
+
+	return knockRequestWithCredential(ctx, method, path, body, output, token)
+}
+
+func knockRequestWithCredential(ctx context.Context, method, path string, body io.Reader, output io.Writer, token string) error {
 	apiURL := os.Getenv("KNOCK_API_URL")
 	if path := os.Getenv("KNOCK_API_URL_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
@@ -92,17 +109,6 @@ func knockRequest(ctx context.Context, method, path string, body io.Reader, outp
 	ip := net.ParseIP(base.Hostname())
 	if base.Scheme != "https" && !(base.Scheme == "http" && ip != nil && ip.IsLoopback()) {
 		return fmt.Errorf("KNOCK_API_URL must use HTTPS outside loopback")
-	}
-	token := os.Getenv("KNOCK_DEVICE_TOKEN")
-	if file := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); file != "" {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return fmt.Errorf("device authentication is not provisioned")
-		}
-		token = strings.TrimSpace(string(raw))
-	}
-	if token == "" {
-		return fmt.Errorf("KNOCK_DEVICE_TOKEN is required")
 	}
 
 	base.Path = strings.TrimRight(base.Path, "/") + path

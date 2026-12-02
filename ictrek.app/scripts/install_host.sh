@@ -30,6 +30,32 @@ find_container() {
         awk '$2 == "v-knock-amd" || $2 == "v-knock-arm" { print $1 }'
 }
 
+# Platform-managed installations pin the V-Knock image outside of app storage.
+# Copy the agent from a fresh, stopped container made from that image ID.
+check_platform_image() {
+    local running=$1 expected=$2 installed
+    installed=$(docker image inspect --format '{{.Id}}' "$expected") || return
+    [[ $(docker inspect --format '{{.Image}}' "$running") == "$installed" ]] || return 1
+    printf '%s\n' "$installed"
+}
+
+copy_agent_binary() (
+    local running=$1 dest=$2 expected image extract
+    if [[ ! -e /etc/vos/v-knock/approved-image ]]; then
+        docker cp "$running:/usr/bin/frpc" "$dest"
+        return
+    fi
+    expected=$(</etc/vos/v-knock/approved-image)
+    [[ "$expected" =~ ^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$ ]] || exit 1
+    image=$(check_platform_image "$running" "$expected") || {
+        echo "V-Knock app image is not approved by VOS" >&2
+        exit 1
+    }
+    extract=$(docker create --pull=never --network=none "$image")
+    trap 'docker rm "$extract" >/dev/null' EXIT
+    docker cp "$extract:/usr/bin/frpc" "$dest"
+)
+
 if [[ ${1:-} == --restore && $# == 1 ]]; then
     [[ -f "$enrollment" && ! -L "$enrollment" && $(stat -c "%u:%a" "$enrollment") == 0:600 ]]
     exec < "$enrollment"
@@ -174,33 +200,42 @@ fi
 
 container=$(find_container)
 [[ -n "$container" && "$container" != *$'\n'* ]] || { echo "Expected one running V-Knock instance" >&2; exit 1; }
-install -d -m 0700 "$managed"
+[[ ! -L "$ssh_runtime" ]] || exit 1
+install -d -m 0711 "$ssh_runtime"
+install -d -m 0700 "$agent" "$managed"
 python3 -c '
-import base64, json, os, pathlib, sys
+import base64, json, os, stat, sys, uuid
 from urllib.parse import urlsplit
+
 data = json.load(sys.stdin)
 url = urlsplit(data["control_url"])
 assert url.scheme == "https" and url.hostname and not url.username
 assert len(data["device_token"]) >= 32
 assert len(base64.b64decode(data["config_key"], validate=True)) == 32
 assert "BEGIN CERTIFICATE" in data["control_ca"]
-directory = pathlib.Path(sys.argv[1])
-for name, key in (("control-url", "control_url"), ("device-token", "device_token"),
-                  ("control-ca.pem", "control_ca"), ("config-key", "config_key")):
-    temporary = directory / (name + ".next")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as handle:
-        handle.write(data[key] + "\n")
-    temporary.replace(directory / name)
-' "$managed"
-[[ ! -L "$ssh_runtime" ]] || exit 1
-install -d -m 0711 "$ssh_runtime"
-install -d -m 0700 "$agent"
-for name in control-url control-ca.pem device-token config-key; do
-    install -m 0600 "$managed/$name" "$agent/$name"
-done
+for directory in sys.argv[1:]:
+    dirfd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(dirfd)
+        assert info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700
+        for name, key in (("control-url", "control_url"), ("device-token", "device_token"),
+                          ("control-ca.pem", "control_ca"), ("config-key", "config_key")):
+            temporary = name + "." + uuid.uuid4().hex
+            try:
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dirfd)
+                with os.fdopen(fd, "w") as handle:
+                    handle.write(data[key] + "\n")
+                os.replace(temporary, name, src_dir_fd=dirfd, dst_dir_fd=dirfd)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=dirfd)
+                except FileNotFoundError:
+                    pass
+    finally:
+        os.close(dirfd)
+' "$managed" "$agent"
 binary=$(agent_binary)
-docker cp "$container:/usr/bin/frpc" "$binary.next"
+copy_agent_binary "$container" "$binary.next"
 chmod 0700 "$binary.next"
 mv -f "$binary.next" "$binary"
 docker exec "$container" /usr/bin/frpc knock register-device >/dev/null

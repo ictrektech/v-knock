@@ -86,3 +86,7 @@ During a managed relay upgrade, each approved session keeps its assigned relay. 
 Open **About** in the app header to see the installed V-Knock version and running image. V-Knock releases use the corresponding Knock server version.
 
 After installing the V-Knock host installer for this version, the host checks for app image updates and switches its support agent after existing sessions finish. The VOS app UI can update separately while the host still carries the original SSH and VOS connections.
+
+## VOS-managed setup
+
+On a VOS deployment with the trusted V-Knock host action enabled, install or upgrade V-Knock through the normal App Store flow. VOS starts the host component and V-Knock registers the device automatically. The app keeps the existing request, approval, and connection workflow. Operators configure the host bootstrap and enrollment grant as part of VOS provisioning.

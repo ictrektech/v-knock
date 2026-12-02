@@ -33,6 +33,11 @@ profiles:
     caps: {arch: arm64}
     conflicts: [amd-cpu]
 require-profiles: true
+lifecycle:
+  initialize:
+    - {kind: trusted-host-action, name: reconcile-support}
+  upgrade:
+    - {kind: trusted-host-action, name: reconcile-support}
 storage:
   directories:
     - path: data
