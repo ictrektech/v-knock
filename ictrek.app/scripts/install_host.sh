@@ -14,6 +14,16 @@ managed=$runtime/managed
 ssh_runtime=/run/v-knock-ssh
 agent=$ssh_runtime/agent
 refresh_unit=/etc/systemd/system/vos-knock-host-refresh.service
+agent_binary() {
+    local mount_options
+    mount_options=$(findmnt -T "$ssh_runtime" -n -o OPTIONS)
+    if [[ ,$mount_options, == *,noexec,* ]]; then
+        printf '%s/frpc\n' "$(dirname "$installed")"
+    else
+        printf '%s/frpc\n' "$agent"
+    fi
+}
+
 find_container() {
     docker ps --filter label=io.vos.platform.managed=true \
         --filter 'label=com.docker.compose.service' --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
@@ -37,9 +47,13 @@ elif [[ ${1:-} == --refresh && $# == 1 ]]; then
     flock -n 9 || exit 0
     if systemctl is-active --quiet vos-knock-watcher.service; then
         current=$agent
-        [[ -x "$current/frpc" ]] || current=$managed
+        current_binary=$(agent_binary)
+        if [[ ! -f "$agent/image" || ! -x "$current_binary" ]]; then
+            current=$managed
+            current_binary=$managed/frpc
+        fi
         sessions=$(KNOCK_API_URL_FILE="$current/control-url" KNOCK_API_CA_FILE="$current/control-ca.pem" \
-            KNOCK_DEVICE_TOKEN_FILE="$current/device-token" "$current/frpc" knock list) || exit 0
+            KNOCK_DEVICE_TOKEN_FILE="$current/device-token" "$current_binary" knock list) || exit 0
         busy=$(printf '%s' "$sessions" | python3 -c 'import json,sys; print(any(s["state"] in ("approved", "ready", "reconnecting") for s in json.load(sys.stdin)))')
         [[ $busy == False ]] || exit 0
     fi
@@ -185,12 +199,13 @@ install -d -m 0700 "$agent"
 for name in control-url control-ca.pem device-token config-key; do
     install -m 0600 "$managed/$name" "$agent/$name"
 done
-docker cp "$container:/usr/bin/frpc" "$agent/frpc.next"
-chmod 0700 "$agent/frpc.next"
-mv -f "$agent/frpc.next" "$agent/frpc"
+binary=$(agent_binary)
+docker cp "$container:/usr/bin/frpc" "$binary.next"
+chmod 0700 "$binary.next"
+mv -f "$binary.next" "$binary"
 docker exec "$container" /usr/bin/frpc knock register-device >/dev/null
-"$agent/frpc" knock ensure-host-account
-[[ $("$agent/frpc" knock ssh-users) == "$account" ]]
+"$binary" knock ensure-host-account
+[[ $("$binary" knock ssh-users) == "$account" ]]
 
 [[ ! -L "$ssh_runtime" ]] || exit 1
 install -d -m 0711 "$ssh_runtime" "$ssh_runtime/keys" "$ssh_runtime/keys/$account"
@@ -241,11 +256,11 @@ if [[ "$state" == /* ]]; then
     args+=(--setenv="KNOCK_RELAY_OVERRIDE_FILE=$state/relay-override.json")
 fi
 KNOCK_API_URL_FILE="$agent/control-url" KNOCK_API_CA_FILE="$agent/control-ca.pem" \
-    KNOCK_DEVICE_TOKEN_FILE="$agent/device-token" "$agent/frpc" knock list >/dev/null
+    KNOCK_DEVICE_TOKEN_FILE="$agent/device-token" "$binary" knock list >/dev/null
 systemctl stop vos-knock-watcher.service 2>/dev/null || true
 systemctl reset-failed vos-knock-watcher.service 2>/dev/null || true
 systemd-run --quiet --unit vos-knock-watcher --collect --property Restart=on-failure \
-    "${args[@]}" "$agent/frpc" knock watch-ssh
+    "${args[@]}" "$binary" knock watch-ssh
 for attempt in {1..20}; do
     [[ ! -S "$managed/preflight.sock" ]] || break
     sleep .1
