@@ -19,4 +19,6 @@ Finished sessions are saved on this device and retained across ordinary VOS upgr
 
 Open **About** in the app header to see version `__APP_VERSION__` and the running image. The app serves this metadata as JSON at `GET about.json` relative to its VOS app page. The response has string fields `version` and `image`; it includes build metadata only and does not require an app bearer token.
 
-Once the current host installer has been run, the host defers replacing its support agent while a session is active. The VOS app can update while the old agent carries both existing connections.
+On VOS deployments with managed host support, installing from the App Store
+automatically sets up the host agent and registers the device. During updates,
+the host keeps the current agent running until active support sessions end.
