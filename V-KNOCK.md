@@ -16,9 +16,7 @@ The normal `frpc -c frpc.toml` command retains the upstream relay behavior.
   A developer can offer support only for a device they have supported
   before. The customer has 30 minutes to approve or decline the stated
   duration. The work timer begins when the device writes the public key.
-- Both parties see the same session ID and six-digit pairing code. The code
-  is for confirmation and is never entered. Access ends when the selected
-  time runs out or the customer ends the session.
+- For a customer request, V-Knock displays the six-digit pairing code. Share it and the local device UUID with the developer so they can verify the request in Knock before claiming it. The customer approves or declines a developer offer directly. Access ends when the selected time runs out or the customer ends the session.
 
 During development, device operations are available as commands:
 
@@ -161,9 +159,7 @@ registers the device token on the control server.
 
 ## 简体中文
 
-客户可选定时长后主动发起，开发者提交公钥接单时开始计时。开发者也可对曾
-协助过的设备发起并填写时长，客户批准后从设备写入公钥开始计时。双方通过会话 ID 和六位配对码确认
-对应关系，无需手输。SSH 用开发者自持私钥配合限时公钥登录；同时提供
+客户选择时长并发起后，将本机 UUID 和六位配对码告知开发者。开发者在 Knock 验证配对码并提交公钥接单后开始计时。开发者也可对曾协助过的设备发起并填写时长，客户直接批准或拒绝，设备写入公钥后开始计时。SSH 用开发者自持私钥配合限时公钥登录。协助同时提供
 1180 的 VOS 页面。设备端仍然使用原有的 VOS 登录。协助结束或到期时，
 设备停止临时转发并撤销公钥。
 

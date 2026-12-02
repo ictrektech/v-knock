@@ -3,8 +3,7 @@
 The page updates immediately when you switch the VOS display language between Chinese and English.
 
 Open **Remote Support** from the VOS app drawer. A VOS administrator can
-choose a work duration and request support. For an incoming offer, check
-the developer, pairing code and requested duration, then approve or decline.
+choose a work duration and request support, then share the local device UUID and six-digit code with the developer. For an incoming offer, check the developer and requested duration, then approve or decline directly.
 Several developers can work concurrently. Ending a session or reaching its
 deadline removes that session’s key and closes its two relay bindings.
 Incoming offers and open sessions have separate queues. Choose a 15, 30 or 60 minute preset or enter a custom duration. Finished sessions appear under **Support history on this device**.

@@ -21,8 +21,7 @@ V-Knock 0.0.5 with two incoming offers, an open session and the minutes or hours
    administrator.
 2. Select a work duration in minutes or hours and choose **Request support**.
    A developer has 30 minutes to claim the request.
-3. Confirm the session ID and six-digit pairing code with the developer.
-   The work timer starts when the developer submits their public key.
+3. Share the local device UUID and the six-digit pairing code shown under **Open sessions** with the developer. The work timer starts when they verify the code and claim the request with their public key.
 4. Review progress under **Open sessions**, or choose
    **End support** to terminate the selected session immediately.
 
@@ -30,7 +29,7 @@ V-Knock 0.0.5 with two incoming offers, an open session and the minutes or hours
 
 1. In **Awaiting approval**, check the engineer, pairing code, work duration,
    and approval deadline.
-2. Choose **Approve** or **Decline**. Approval authorizes the shown duration.
+2. Choose **Approve** or **Decline** directly. Approval authorizes the shown duration.
    The timer begins after V-Knock installs the engineer’s temporary public key.
 3. One device can run several sessions. Each session has its own timer,
    SSH key, relay bindings and **End support** action.
@@ -57,7 +56,7 @@ on the device.
 
 1. Build and push the Linux AMD64 and ARM64 service images. Record the tags in
    Feishu under `AMD_with_mxn100` and `ARM_without_cuda`, respectively.
-2. From a clean checkout, run `./ictrek.app/scripts/update_version.sh patch`.
+2. From a clean checkout, run `./ictrek.app/scripts/update_version.sh`.
    It pushes the version bump and the `vos-v-knock-v*` trigger tag.
 3. Verify the VOS release workflow. It reads the image tags from Feishu,
    builds the pull package, publishes a GitHub Release and uploads the
