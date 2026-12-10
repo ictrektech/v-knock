@@ -120,10 +120,11 @@ func knockRequestWithCredential(ctx context.Context, method, path string, body i
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client, err := loadKnockHTTP()
+	client, cleanup, err := knockHTTPForControl(base)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

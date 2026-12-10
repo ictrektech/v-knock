@@ -100,7 +100,12 @@ For a managed host, the GitHub release includes `v-knock-host-install.sh`.
 After VOS installs the app, the deployment operator runs the script on the
 host as root and provides the device enrollment fields on stdin.
 The JSON fields are `control_url` (HTTPS URL), `control_ca` (PEM), `device_token`
-and `config_key` (Base64-encoded relay key). The script creates the locked
+and `config_key` (Base64-encoded relay key). Set the optional `control_ip`
+to the approved IPv4 or IPv6 address of the HTTPS control endpoint when
+the device cannot resolve its hostname. The app and host watcher connect
+directly to that address and preserve the hostname in TLS and HTTP.
+Omit the field to use the system resolver and proxy configuration.
+The device API paths and request bodies stay the same. The script creates the locked
 `vos_support` account, verifies noninteractive sudo and launches a
 key-only loopback listener and the watcher. Before the VOS app sends a customer request
 or approves a developer offer, the watcher checks the local SSH and VOS services.

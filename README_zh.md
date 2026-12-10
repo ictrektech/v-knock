@@ -75,3 +75,5 @@ GitHub Actions 通过 `FRPS_CONFIG` 和 `KNOCK_CONFIG_KEY` 加密默认中继设
 ## VOS 管理的安装
 
 在启用了 V-Knock 宿主机动作的 VOS 上，通过应用商店正常安装或升级即可。VOS 启动协助组件，V-Knock 自动登记设备。发起、批准和连接步骤保持原样。宿主机组件和设备登记凭据由部署方在交付 VOS 时配置。
+
+如果 Docker DNS 无法解析协助服务域名，部署管理员可在设备登记 JSON 的 `control_ip` 中填入已批准的控制服务 IP，再将该文件作为宿主机安装脚本的标准输入。HTTPS 地址和证书域名保持原样。

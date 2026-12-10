@@ -87,18 +87,38 @@ elif [[ ${1:-} == --refresh && $# == 1 ]]; then
 elif [[ $# == 0 ]]; then
     source_path=${BASH_SOURCE[0]:-}
     [[ -f "$source_path" ]] || { echo "Run the V-Knock release installer from its file" >&2; exit 1; }
+    [[ ! -t 0 ]] || {
+        echo "Usage: bash v-knock-host-install.sh < /path/to/enrollment.json" >&2
+        exit 1
+    }
     install -d -m 0700 "$config_dir" "$(dirname "$installed")"
     python3 -c '
-import base64, json, os, pathlib, sys, tempfile
+import base64, ipaddress, json, os, pathlib, sys, tempfile
 from urllib.parse import urlsplit
 
-record = json.load(sys.stdin)
-assert set(record) == {"control_url", "control_ca", "device_token", "config_key"}
-url = urlsplit(record["control_url"])
-assert url.scheme == "https" and url.hostname and not url.username
-assert len(record["device_token"]) >= 32 and not any(c.isspace() for c in record["device_token"])
-assert len(base64.b64decode(record["config_key"], validate=True)) == 32
-assert "BEGIN CERTIFICATE" in record["control_ca"]
+required = {"control_url", "control_ca", "device_token", "config_key"}
+try:
+    record = json.load(sys.stdin)
+    if not isinstance(record, dict) or required - record.keys() or record.keys() - (required | {"control_ip"}):
+        raise ValueError
+    if any(not isinstance(value, str) for value in record.values()):
+        raise ValueError
+    url = urlsplit(record["control_url"])
+    if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment:
+        raise ValueError
+    if len(record["device_token"]) < 32 or any(c.isspace() for c in record["device_token"]):
+        raise ValueError
+    if len(base64.b64decode(record["config_key"], validate=True)) != 32:
+        raise ValueError
+    if "BEGIN CERTIFICATE" not in record["control_ca"]:
+        raise ValueError
+    if "control_ip" in record:
+        address = ipaddress.ip_address(record["control_ip"])
+        if "%" in str(address):
+            raise ValueError
+        record["control_ip"] = str(address)
+except (ValueError, TypeError):
+    sys.exit("Invalid V-Knock enrollment JSON. Pass the nonempty, device-specific enrollment file on stdin.")
 path = pathlib.Path(sys.argv[1])
 with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
     json.dump(record, temp)
@@ -218,8 +238,16 @@ for directory in sys.argv[1:]:
     try:
         info = os.fstat(dirfd)
         assert info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700
-        for name, key in (("control-url", "control_url"), ("device-token", "device_token"),
-                          ("control-ca.pem", "control_ca"), ("config-key", "config_key")):
+        entries = [("control-url", "control_url"), ("device-token", "device_token"),
+                   ("control-ca.pem", "control_ca"), ("config-key", "config_key"),
+                   ("control-ip", "control_ip")]
+        for name, key in entries:
+            if key not in data:
+                try:
+                    os.unlink(name, dir_fd=dirfd)
+                except FileNotFoundError:
+                    pass
+                continue
             temporary = name + "." + uuid.uuid4().hex
             try:
                 fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dirfd)
@@ -238,7 +266,10 @@ binary=$(agent_binary)
 copy_agent_binary "$container" "$binary.next"
 chmod 0700 "$binary.next"
 mv -f "$binary.next" "$binary"
-docker exec "$container" /usr/bin/frpc knock register-device >/dev/null
+if ! docker exec "$container" /usr/bin/frpc knock register-device >/dev/null; then
+    echo "V-Knock could not reach the control API from the app container. Check HTTPS and DNS, or supply the approved control_ip in the enrollment file." >&2
+    exit 1
+fi
 "$binary" knock ensure-host-account
 [[ $("$binary" knock ssh-users) == "$account" ]]
 

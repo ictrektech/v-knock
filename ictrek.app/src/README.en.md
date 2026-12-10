@@ -14,6 +14,8 @@ Open **API and help** in the app for its device API. The app requires no PGV.
 
 Finished sessions are saved on this device and retained across ordinary VOS upgrades.
 
+If the control hostname cannot be resolved, the deployment administrator can provide an approved `control_ip` in the host enrollment JSON. The app still verifies the HTTPS certificate against the hostname.
+
 ### About and upgrades
 
 Open **About** in the app header to see version `__APP_VERSION__` and the running image. The app serves this metadata as JSON at `GET about.json` relative to its VOS app page. The response has string fields `version` and `image`; it includes build metadata only and does not require an app bearer token.
