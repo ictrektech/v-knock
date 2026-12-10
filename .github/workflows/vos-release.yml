@@ -48,6 +48,8 @@ jobs:
         env:
           FRPS_CONFIG: ${{ secrets.FRPS_CONFIG }}
           KNOCK_CONFIG_KEY: ${{ secrets.KNOCK_CONFIG_KEY }}
+          KNOCK_BOOTSTRAP_CONTROL_URL: ${{ secrets.KNOCK_BOOTSTRAP_CONTROL_URL }}
+          KNOCK_BOOTSTRAP_CONTROL_IP: ${{ secrets.KNOCK_BOOTSTRAP_CONTROL_IP }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#vos-v-knock-v}"

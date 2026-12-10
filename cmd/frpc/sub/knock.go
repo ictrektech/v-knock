@@ -47,6 +47,7 @@ func init() {
 		knockDeviceUUIDCommand(),
 		knockRegisterDeviceCommand(),
 		knockEnrollDeviceCommand(),
+		knockSelfEnrollDeviceCommand(),
 	)
 	rootCmd.AddCommand(knock)
 }

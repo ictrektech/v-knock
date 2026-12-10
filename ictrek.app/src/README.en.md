@@ -23,3 +23,7 @@ Open **About** in the app header to see version `__APP_VERSION__` and the runnin
 On VOS deployments with managed host support, installing from the App Store
 automatically sets up the host agent and registers the device. During updates,
 the host keeps the current agent running until active support sessions end.
+
+### New host setup
+
+After installing V-Knock, a host administrator runs `sudo bash v-knock-host-install.sh --auto` once on the VOS host, using the script from the matching GitHub release. The script registers the device and prepares the host support service. Then open **Remote support** to request help.

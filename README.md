@@ -91,3 +91,9 @@ If Docker DNS cannot resolve the control hostname, the deployment operator can i
 ## VOS-managed setup
 
 On a VOS deployment with the trusted V-Knock host action enabled, install or upgrade V-Knock through the normal App Store flow. VOS starts the host component and V-Knock registers the device automatically. The app keeps the existing request, approval, and connection workflow. Operators configure the host bootstrap and enrollment grant as part of VOS provisioning.
+
+### Set up support on a new VOS host
+
+After installing V-Knock from the VOS App Store, run `sudo bash v-knock-host-install.sh --auto` on the VOS host. Use the installer from the same GitHub release as the app. The installer creates the device credential locally, registers it over HTTPS, and prepares the host support service. Run it again to reapply the installation after a transient connection failure. Device approval and pairing remain part of the normal support workflow.
+
+For a deployment that enables automatic enrollment, set `KNOCK_BOOTSTRAP_CONTROL_URL` in the app package release and optionally set `KNOCK_BOOTSTRAP_CONTROL_IP` for networks where Docker cannot resolve that hostname. The URL and IP are published in the package and must contain no credentials. Previous enrollments can continue using their existing configuration.

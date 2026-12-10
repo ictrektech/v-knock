@@ -112,3 +112,17 @@ func knockEnrollDeviceCommand() *cobra.Command {
 		},
 	}
 }
+
+func knockSelfEnrollDeviceCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "self-enroll-device", Short: "Register a device using a locally generated credential", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceUsage = true
+			token, err := ensureKnockCredential(os.Getenv("KNOCK_ENROLLMENT_CREDENTIAL_PATH"))
+			if err != nil {
+				return err
+			}
+			return knockRequestWithCredential(cmd.Context(), "PUT", sessionsPath+"/device-self-enrollment", nil, cmd.OutOrStdout(), token)
+		},
+	}
+}

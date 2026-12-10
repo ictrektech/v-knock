@@ -35,7 +35,7 @@ func knockAppCommand() *cobra.Command {
 				(userinfo.Scheme != "http" && userinfo.Scheme != "https") || userinfo.User != nil {
 				return errors.New("configure the VOS OAuth2 userinfo endpoint")
 			}
-			if sealed := os.Getenv("KNOCK_ENCRYPTED_RELAY_CONFIG"); sealed != "" {
+			if sealed := os.Getenv("KNOCK_ENCRYPTED_RELAY_CONFIG"); sealed != "" && os.Getenv("KNOCK_BOOTSTRAP_CONTROL_URL") == "" {
 				if _, err := openManagedRelay(sealed); err != nil {
 					cmd.PrintErrln("Knock relay: " + err.Error())
 				}
@@ -50,8 +50,12 @@ func knockAppCommand() *cobra.Command {
 			}
 			deviceUUID := ""
 			if path := os.Getenv(knockUUIDFileEnv); path != "" {
-				deviceUUID, err = ensureKnockDeviceUUID(path)
-				if err != nil {
+				if os.Getenv("KNOCK_BOOTSTRAP_CONTROL_URL") != "" {
+					deviceUUID, err = readKnockDeviceUUID(path)
+				} else {
+					deviceUUID, err = ensureKnockDeviceUUID(path)
+				}
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
 			}
@@ -147,7 +151,7 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/history" && r.Method == http.MethodGet:
 		a.localHistory(w)
 	case path == "/device" && r.Method == http.MethodGet:
-		_ = json.NewEncoder(w).Encode(map[string]string{"uuid": a.deviceUUID})
+		_ = json.NewEncoder(w).Encode(map[string]string{"uuid": enrolledKnockUUID(a.deviceUUID)})
 	case path == "/relay":
 		a.relaySettings(w, r)
 	case path == "/sessions" && r.Method == http.MethodGet:
@@ -177,7 +181,7 @@ func (a *knockApp) prepareSupport(w http.ResponseWriter, r *http.Request) bool {
 		appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
 		return false
 	}
-	if err := reportKnockDeviceUUID(r.Context(), a.deviceUUID); err != nil {
+	if err := reportKnockDeviceUUID(r.Context(), enrolledKnockUUID(a.deviceUUID)); err != nil {
 		appError(w, http.StatusServiceUnavailable, "support_device_identity_unavailable")
 		return false
 	}

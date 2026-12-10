@@ -14,6 +14,48 @@ managed=$runtime/managed
 ssh_runtime=/run/v-knock-ssh
 agent=$ssh_runtime/agent
 refresh_unit=/etc/systemd/system/vos-knock-host-refresh.service
+
+if [[ ${1:-} == --auto && $# == 1 ]]; then
+    container_id=$(docker ps --filter label=io.vos.platform.managed=true \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
+        awk '$2 == "v-knock-amd" || $2 == "v-knock-arm" { print $1 }')
+    [[ -n "$container_id" && "$container_id" != *$'\n'* ]] || { echo 'Install and start V-Knock from the VOS App Store first' >&2; exit 1; }
+    if [[ -s "$enrollment" && ! -L "$enrollment" && $(stat -c '%u:%a' "$enrollment") == 0:600 ]]; then
+        exec bash "$0" < "$enrollment"
+    fi
+    install -d -m 0700 "$config_dir"
+    scratch=$(mktemp -d "$config_dir/.automatic-enrollment.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    control=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container_id" | sed -n 's/^KNOCK_BOOTSTRAP_CONTROL_URL=//p')
+    control_ip=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container_id" | sed -n 's/^KNOCK_BOOTSTRAP_CONTROL_IP=//p')
+    [[ "$control" == https://* ]] || { echo 'This V-Knock package does not specify an HTTPS enrollment endpoint' >&2; exit 1; }
+    printf '%s\n' "$control" > "$scratch/control-url"
+    if [[ -n "$control_ip" ]]; then
+        printf '%s\n' "$control_ip" > "$scratch/control-ip"
+    fi
+    image=$(docker inspect --format '{{.Image}}' "$container_id")
+    extract=$(docker create --pull=never --network=none "$image")
+    trap 'docker rm "$extract" >/dev/null; rm -rf "$scratch"' EXIT
+    docker cp "$extract:/usr/bin/frpc" "$scratch/frpc"
+    chmod 0700 "$scratch/frpc"
+    KNOCK_API_URL_FILE="$scratch/control-url" KNOCK_ENROLLMENT_CREDENTIAL_PATH="$config_dir/automatic-device-token" \
+        "$scratch/frpc" knock self-enroll-device > "$scratch/identity.json"
+    python3 - "$control" "$control_ip" "$scratch/identity.json" "$config_dir/automatic-device-token" > "$scratch/enrollment.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+control, address, identity, token = sys.argv[1:]
+data = {"control_url": control, "device_uuid": json.loads(Path(identity).read_text())["uuid"],
+        "device_token": Path(token).read_text().strip()}
+if address:
+    data["control_ip"] = address
+json.dump(data, sys.stdout)
+PY
+    bash "$0" < "$scratch/enrollment.json"
+    exit 0
+fi
+
 agent_binary() {
     local mount_options
     mount_options=$(findmnt -T "$ssh_runtime" -n -o OPTIONS)
@@ -93,12 +135,14 @@ elif [[ $# == 0 ]]; then
     }
     install -d -m 0700 "$config_dir" "$(dirname "$installed")"
     python3 -c '
-import base64, ipaddress, json, os, pathlib, sys, tempfile
+import base64, ipaddress, json, os, pathlib, sys, tempfile, uuid
 from urllib.parse import urlsplit
 
-required = {"control_url", "control_ca", "device_token", "config_key"}
 try:
     record = json.load(sys.stdin)
+    automatic = isinstance(record, dict) and "device_uuid" in record
+    required = ({"control_url", "device_token", "device_uuid"} if automatic else
+                {"control_url", "control_ca", "device_token", "config_key"})
     if not isinstance(record, dict) or required - record.keys() or record.keys() - (required | {"control_ip"}):
         raise ValueError
     if any(not isinstance(value, str) for value in record.values()):
@@ -108,10 +152,13 @@ try:
         raise ValueError
     if len(record["device_token"]) < 32 or any(c.isspace() for c in record["device_token"]):
         raise ValueError
-    if len(base64.b64decode(record["config_key"], validate=True)) != 32:
-        raise ValueError
-    if "BEGIN CERTIFICATE" not in record["control_ca"]:
-        raise ValueError
+    if automatic:
+        identity = uuid.UUID(record["device_uuid"])
+        if identity.version != 4 or str(identity) != record["device_uuid"]:
+            raise ValueError
+    else:
+        if len(base64.b64decode(record["config_key"], validate=True)) != 32 or "BEGIN CERTIFICATE" not in record["control_ca"]:
+            raise ValueError
     if "control_ip" in record:
         address = ipaddress.ip_address(record["control_ip"])
         if "%" in str(address):
@@ -231,8 +278,9 @@ data = json.load(sys.stdin)
 url = urlsplit(data["control_url"])
 assert url.scheme == "https" and url.hostname and not url.username
 assert len(data["device_token"]) >= 32
-assert len(base64.b64decode(data["config_key"], validate=True)) == 32
-assert "BEGIN CERTIFICATE" in data["control_ca"]
+if "device_uuid" not in data:
+    assert len(base64.b64decode(data["config_key"], validate=True)) == 32
+    assert "BEGIN CERTIFICATE" in data["control_ca"]
 for directory in sys.argv[1:]:
     dirfd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -240,7 +288,7 @@ for directory in sys.argv[1:]:
         assert info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700
         entries = [("control-url", "control_url"), ("device-token", "device_token"),
                    ("control-ca.pem", "control_ca"), ("config-key", "config_key"),
-                   ("control-ip", "control_ip")]
+                   ("control-ip", "control_ip"), ("enrolled-uuid", "device_uuid")]
         for name, key in entries:
             if key not in data:
                 try:
@@ -305,7 +353,7 @@ fi
 
 sealed=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" |
     sed -n 's/^KNOCK_ENCRYPTED_RELAY_CONFIG=//p')
-[[ "$sealed" == v1:* ]]
+[[ -f "$agent/enrolled-uuid" || "$sealed" == v1:* ]]
 state=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/state"}}{{println .Source}}{{end}}{{end}}' "$container")
 args=(
     --setenv="KNOCK_API_URL_FILE=$agent/control-url"
@@ -318,6 +366,9 @@ args=(
     --setenv="KNOCK_HOST_PREFLIGHT_SOCKET=$managed/preflight.sock"
     --setenv="KNOCK_SSH_KEYS_DIR=$ssh_runtime/keys"
 )
+if [[ -f "$agent/enrolled-uuid" ]]; then
+    args+=(--setenv=KNOCK_SESSION_RELAY=1)
+fi
 if [[ "$state" == /* ]]; then
     args+=(--setenv="KNOCK_RELAY_OVERRIDE_FILE=$state/relay-override.json")
 fi

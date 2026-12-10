@@ -3,6 +3,8 @@ x-v-knock: &v-knock
   restart: unless-stopped
   environment: &v-knock-environment
     KNOCK_APP_VERSION: "__APP_VERSION__"
+    KNOCK_BOOTSTRAP_CONTROL_URL: __KNOCK_BOOTSTRAP_CONTROL_URL__
+    KNOCK_BOOTSTRAP_CONTROL_IP: __KNOCK_BOOTSTRAP_CONTROL_IP__
     KNOCK_HOST_PREFLIGHT_SOCKET: /var/run/vos/apps/com.ictrek.v-knock/managed/preflight.sock
     KNOCK_APP_LISTEN: "0.0.0.0:8096"
     KNOCK_VOS_USERINFO: "http://${VOS_HOST_GW_IP}:${VOS_API_GW_PORT_INTERNAL:-1182}/v1000/oauth2/userinfo"

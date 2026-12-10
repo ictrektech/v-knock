@@ -126,9 +126,17 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if err != nil || webTarget.Port() != 1180 {
 		return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
 	}
-	relay, custom, err := loadKnockRelay()
+	_, custom, err := knockRelayFile()
 	if err != nil {
 		return err
+	}
+	sessionRelay := os.Getenv("KNOCK_SESSION_RELAY") == "1" && !custom
+	var relay *v1.ClientCommonConfig
+	if !sessionRelay {
+		relay, _, err = loadKnockRelay()
+		if err != nil {
+			return err
+		}
 	}
 	session, err := readSSHSession(parent, id)
 	if err != nil {
@@ -150,11 +158,12 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if session.RelayPort < 0 || session.RelayPort > 65535 {
 		return errors.New("invalid support session relay port")
 	}
-	if session.RelayPort != 0 && !custom {
+	if session.RelayPort != 0 && !custom && !sessionRelay {
 		relay.ServerPort = session.RelayPort
 	}
 	var credential struct {
 		Token string `json:"token"`
+		Host  string `json:"relay_host"`
 	}
 	if resumable {
 		var response bytes.Buffer
@@ -165,7 +174,26 @@ func serveKnockSSH(parent context.Context, id string) error {
 			return errors.New("invalid support relay credential")
 		}
 		keepTrying := false
-		relay.LoginFailExit = &keepTrying
+		if sessionRelay {
+			if !validRelayHost(credential.Host) || session.RelayPort == 0 {
+				return errors.New("invalid support session relay address")
+			}
+			relay = &v1.ClientCommonConfig{
+				ServerAddr: credential.Host, ServerPort: session.RelayPort,
+				Transport: v1.ClientTransportConfig{WireProtocol: "v2"},
+				Auth: v1.AuthClientConfig{Method: v1.AuthMethodToken, Token: credential.Token,
+					AdditionalScopes: []v1.AuthScope{v1.AuthScopeHeartBeats, v1.AuthScopeNewWorkConns}},
+				LoginFailExit: &keepTrying,
+			}
+			if err := relay.Complete(); err != nil {
+				return err
+			}
+		} else {
+			relay.LoginFailExit = &keepTrying
+		}
+	}
+	if relay == nil {
+		return errors.New("session relay authorization is unavailable")
 	}
 	// The detached FRP client keeps this session's chosen relay for every reconnect.
 	relay.WebServer.Port = 0
@@ -179,6 +207,9 @@ func serveKnockSSH(parent context.Context, id string) error {
 	}
 	name := "knock-" + id
 	relay.ClientID = name
+	if sessionRelay {
+		relay.ClientID = "knock-session-" + id
+	}
 	bridgeCtx, closeBridge := context.WithCancel(parent)
 	defer closeBridge()
 	digest := sha256.Sum256([]byte(id))

@@ -29,6 +29,19 @@ func readKnockDeviceUUID(path string) (string, error) {
 	return value, nil
 }
 
+func enrolledKnockUUID(fallback string) string {
+	if tokenFile := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); tokenFile != "" {
+		if value, err := readKnockDeviceUUID(filepath.Join(filepath.Dir(tokenFile), "enrolled-uuid")); err == nil {
+			return value
+		}
+	}
+	if fallback == "" {
+		value, _ := readKnockDeviceUUID(os.Getenv(knockUUIDFileEnv))
+		return value
+	}
+	return fallback
+}
+
 func ensureKnockDeviceUUID(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", errors.New("device UUID requires an absolute path in VOS application storage")
@@ -85,6 +98,9 @@ func knockRegisterDeviceCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "register-device", Short: "Report the persistent device UUID using the enrolled credential", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if value := enrolledKnockUUID(""); value != "" {
+				return reportKnockDeviceUUID(cmd.Context(), value)
+			}
 			value, err := ensureKnockDeviceUUID(os.Getenv(knockUUIDFileEnv))
 			if err != nil {
 				return err

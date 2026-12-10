@@ -1,13 +1,14 @@
 """Render and check the V-Knock pull-mode package using the two release sheets."""
 import argparse
 import io
+import ipaddress
 import json
 import os
 import re
 import subprocess
 import tarfile
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 SPREADSHEET = "Htotsn3oahO1zxt73YMcaB1zn8e"
@@ -95,6 +96,17 @@ def build(output_dir, version, images, relay):
         raise SystemExit("Invalid package version")
     if set(images) != set(SHEETS) or any(not IMAGE.fullmatch(image) for image in images.values()):
         raise SystemExit("Invalid or missing full registry image paths")
+    control_url = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_URL", "")
+    control_ip = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_IP", "")
+    if control_url:
+        url = urlsplit(control_url)
+        if (url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment
+                or not re.fullmatch(r"[A-Za-z0-9.:/\[\]_-]+", control_url)):
+            raise SystemExit("Invalid HTTPS bootstrap control URL")
+    if control_ip:
+        if not control_url or "%" in control_ip:
+            raise SystemExit("A bootstrap control IP requires an HTTPS URL and an unscoped IP address")
+        control_ip = str(ipaddress.ip_address(control_ip))
     files = {".env": "".join(f"{key}={image}\n" for key, image in images.items()).encode()}
     for name in FILES:
         content = (source/name).read_bytes()
@@ -102,6 +114,8 @@ def build(output_dir, version, images, relay):
             content = content.replace(b"__APP_VERSION__", version.encode())
             if name == "docker-compose.yml":
                 content = content.replace(b"__KNOCK_ENCRYPTED_RELAY_CONFIG__", relay)
+                content = content.replace(b"__KNOCK_BOOTSTRAP_CONTROL_URL__", json.dumps(control_url).encode())
+                content = content.replace(b"__KNOCK_BOOTSTRAP_CONTROL_IP__", json.dumps(control_ip).encode())
                 for key, image in images.items():
                     content = content.replace(("${" + key + "}").encode(), image.encode())
                 if re.search(rb"\$\{[A-Z_]+_IMAGE\}", content):

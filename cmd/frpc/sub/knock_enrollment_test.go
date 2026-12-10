@@ -55,3 +55,35 @@ func TestKnockEnrollmentReusesCredentialAfterRetry(t *testing.T) {
 		t.Fatal("accepted a world-readable credential")
 	}
 }
+
+func TestKnockSelfEnrollmentUsesOnlyLocalCredential(t *testing.T) {
+	const device = "ea16d772-b872-4ffa-8190-697311041f3e"
+	seen := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != sessionsPath+"/device-self-enrollment" || r.ContentLength != 0 {
+			t.Error("unexpected self-enrollment request")
+		}
+		seen <- strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		_, _ = io.WriteString(w, `{"uuid":"`+device+`"}`)
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "device-token")
+	t.Setenv("KNOCK_API_URL", server.URL)
+	t.Setenv("KNOCK_API_URL_FILE", "")
+	t.Setenv("KNOCK_ENROLLMENT_CREDENTIAL_PATH", path)
+	for range 2 {
+		cmd := knockSelfEnrollDeviceCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), device) {
+			t.Fatal("missing registered device UUID")
+		}
+	}
+	token, err := readKnockCredential(path)
+	if err != nil || !isKnockEnrollmentCredential(token) || <-seen != token || <-seen != token {
+		t.Fatal("automatic enrollment did not use the persistent local credential")
+	}
+}
