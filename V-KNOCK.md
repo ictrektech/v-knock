@@ -54,8 +54,8 @@ Diagnostic reasons include `timeout`, `network_error`, `relay_unavailable`,
 When the operator rolls out a managed relay, a newly approved session
 may carry the optional integer `relay_port` (1–65535) in the Knock session
 response. The client applies that FRP listener port for this session and
-its reconnects. The server address, credentials and TLS settings still
-come from the managed config. If the field is absent or the relay is
+its reconnects. Automatically enrolled hosts get the relay address and a scoped credential
+from the control service. Legacy enrolled hosts use the managed config. If the field is absent or the relay is
 explicitly overridden, the client uses its configured listener port.
 Developers keep using the SSH and VOS ports shown for the session.
 An eligible device session also reports `resume_supported: true` when
@@ -92,13 +92,30 @@ frpc and creates no plaintext default relay file. Existing deployments can
 still use a protected legacy relay file with an unsealed package. A custom
 relay override takes priority over the packaged default.
 
-Device enrollment and the host-side watcher are separate prerequisites.
-The GitHub Secret is available to the workflow and must be distributed to
-VOS through the deployment system to make fresh installations ready for support.
+For a fresh VOS device using a control server that allows automatic enrollment,
+install the app and run `sudo bash v-knock-host-install.sh --auto` on the VOS
+host. Use the script from the same release as the app. The package supplies the
+HTTPS control URL and may supply a fallback IP. The installer generates and
+stores the device credential locally, registers it, and starts the host watcher.
 
-For a managed host, the GitHub release includes `v-knock-host-install.sh`.
-After VOS installs the app, the deployment operator runs the script on the
-host as root and provides the device enrollment fields on stdin.
+The installer calls `PUT /api/v1/sessions/device-self-enrollment` over that HTTPS
+URL. It sends the generated 64-character lowercase hexadecimal credential as
+a Bearer token and an empty body. HTTP 201 creates the identity. HTTP 200 on a
+retry returns the same identity. Both return JSON with the string `uuid`.
+HTTP 400 means the request body is invalid, 401 means the credential is invalid
+or already reserved for another role, 404 means the operator has not enabled
+the feature, 409 means the identity conflicts, 429 means retry after the
+`Retry-After` interval, and 500 means the registry could not save the identity.
+
+The host watcher requests its session credential from
+`POST /api/v1/sessions/{id}/resume` after approval. The request uses the enrolled
+device Bearer credential and an empty body. The success response returns
+`token` and `relay_host`; the session also identifies the relay listener port in
+`relay_port`. The token permits only the two channels for the approved session
+and is not provided to the browser.
+
+For a site that provisions credentials separately, run the same release script
+as root with the original device enrollment fields on stdin.
 The JSON fields are `control_url` (HTTPS URL), `control_ca` (PEM), `device_token`
 and `config_key` (Base64-encoded relay key). Set the optional `control_ip`
 to the approved IPv4 or IPv6 address of the HTTPS control endpoint when
