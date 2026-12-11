@@ -47,6 +47,11 @@ restore the default. The inputs are write-only and show the configuration
 mode. Use **API and help** for the device control API and refer to
 [Operator and API reference](V-KNOCK.md) for provisioning details.
 
+A host that never ran the V-Knock installer still works. The application
+container keeps the relay tunnel, confirms which built-in host account the
+host accepts and reports that account with the session. The device page
+shows the account in use.
+
 If a request expires, start a new one. If a session remains in preparation,
 check that the operator has enrolled the device and provisioned its
 support watcher. An administrator can decline or end any session visible

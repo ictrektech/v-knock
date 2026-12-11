@@ -59,7 +59,11 @@ func knockAppCommand() *cobra.Command {
 					return err
 				}
 			}
-			handler := &knockApp{userinfo: userinfo.String(), preflight: os.Getenv(knockPreflightEnv), deviceUUID: deviceUUID, historyFile: os.Getenv("KNOCK_HISTORY_FILE"), client: &http.Client{
+			fallback, fallbackErr := newKnockFallbackResolver()
+			if fallbackErr != nil {
+				slog.Info("Knock host account fallback is not available", "reason", fallbackErr.Error())
+			}
+			handler := &knockApp{userinfo: userinfo.String(), preflight: os.Getenv(knockPreflightEnv), deviceUUID: deviceUUID, historyFile: os.Getenv("KNOCK_HISTORY_FILE"), fallback: fallback, client: &http.Client{
 				Timeout:       4 * time.Second,
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}}
@@ -80,6 +84,11 @@ func knockAppCommand() *cobra.Command {
 				defer cancel()
 				_ = server.Shutdown(shutdown)
 			}()
+			if fallback != nil {
+				// The host agent owns the sessions while it runs. The container
+				// takes them over when the device never had one.
+				go knockFallbackBroker(ctx, os.Getenv(knockPreflightEnv), fallback)
+			}
 			err = server.ListenAndServe()
 			if errors.Is(err, http.ErrServerClosed) {
 				return nil
@@ -96,6 +105,7 @@ type knockApp struct {
 	historyMu   sync.Mutex
 	preflight   string
 	deviceUUID  string
+	fallback    *knockFallbackResolver
 }
 
 func (a *knockApp) checkAdmin(r *http.Request) bool {
@@ -151,10 +161,13 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/history" && r.Method == http.MethodGet:
 		a.localHistory(w)
 	case path == "/device" && r.Method == http.MethodGet:
+		mode, account := a.accessMode()
 		_ = json.NewEncoder(w).Encode(struct {
 			UUID              string `json:"uuid"`
 			HostSetupRequired bool   `json:"host_setup_required,omitempty"`
-		}{enrolledKnockUUID(a.deviceUUID), knockHostSetupRequired(a.preflight)})
+			AccessMode        string `json:"access_mode,omitempty"`
+			HostAccount       string `json:"host_account,omitempty"`
+		}{enrolledKnockUUID(a.deviceUUID), knockHostSetupRequired(a.preflight), mode, account})
 	case path == "/relay":
 		a.relaySettings(w, r)
 	case path == "/sessions" && r.Method == http.MethodGet:
@@ -179,8 +192,33 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// accessMode reports how this device reaches the host during a session.
+func (a *knockApp) accessMode() (string, string) {
+	if a.preflight != "" && !knockHostSetupRequired(a.preflight) {
+		return "host_agent", ""
+	}
+	if a.fallback == nil {
+		return "", ""
+	}
+	return "host_account", a.fallback.known()
+}
+
+// supportReady reports whether this device can serve a support session. The
+// host agent is preferred. Without it the device falls back to a built-in
+// host account, and the session fails closed when no account is accepted.
+func (a *knockApp) supportReady(ctx context.Context) bool {
+	if verifyKnockHost(ctx, a.preflight) {
+		return true
+	}
+	if a.fallback == nil {
+		return false
+	}
+	_, err := a.fallback.confirm(ctx)
+	return err == nil
+}
+
 func (a *knockApp) prepareSupport(w http.ResponseWriter, r *http.Request) bool {
-	if !verifyKnockHost(r.Context(), a.preflight) {
+	if !a.supportReady(r.Context()) {
 		appError(w, http.StatusServiceUnavailable, "support_host_not_ready")
 		return false
 	}

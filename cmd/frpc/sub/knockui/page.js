@@ -62,10 +62,23 @@ let relayMode;
 let notice;
 let actionNotice = false;
 let hostSetupRequired = false;
+let accessMode = '';
+let hostAccount = '';
 
+function accessAccount() {
+  return accessMode === 'host_account' ? (hostAccount || 'ictrek') : 'vos_support';
+}
+function renderAccessNotice() {
+  byID('access-notice').textContent = accessMode === 'host_account'
+    ? tr('协助期间将允许通过内置账号 ' + accessAccount() + ' 使用管理员权限。',
+          'During support, the built-in ' + accessAccount() + ' account has administrator privileges.')
+    : tr('协助期间将允许通过 vos_support 使用管理员权限。',
+          'During support, the vos_support SSH account has administrator privileges.');
+}
 function renderLanguage() {
   document.documentElement.lang = locale;
   for (const [id, values] of Object.entries(strings)) byID(id).textContent = tr(...values);
+  renderAccessNotice();
   byID('duration-unit').setAttribute('aria-label',tr('时间单位','Time unit'));
   byID('message').textContent = notice ? tr(...notice) : '';
   byID('message').hidden = !notice;
@@ -262,7 +275,10 @@ function render() {
           actions.append(button);
         };
         if (name === 'incoming') {
-          item.append(make('p',tr('批准后允许通过 vos_support 使用管理员权限。','Approval grants administrator access through vos_support.')));
+          item.append(make('p',accessMode === 'host_account'
+            ? tr('批准后允许通过内置账号 ' + accessAccount() + ' 使用管理员权限。',
+                  'Approval grants administrator access through the built-in ' + accessAccount() + ' account.')
+            : tr('批准后允许通过 vos_support 使用管理员权限。','Approval grants administrator access through vos_support.')));
           add(tr('批准','Approve'),'approve-ssh');
           add(tr('拒绝','Decline'),'deny','danger');
         } else add(tr('结束协助','End support'),'end','secondary');
@@ -277,10 +293,13 @@ function render() {
 }
 async function loadDeviceIdentity() {
   try {
-    const {uuid, host_setup_required} = await api('device');
+    const {uuid, host_setup_required, access_mode, host_account} = await api('device');
     hostSetupRequired = host_setup_required === true;
+    accessMode = access_mode || '';
+    hostAccount = host_account || '';
     byID('device-uuid').textContent = uuid || '';
     byID('device-identity').hidden = !uuid;
+    renderAccessNotice();
   } catch {
     // The normal session refresh reports connection or sign-in problems.
   }
@@ -323,7 +342,7 @@ async function refresh() {
     }
     if (!offline) acknowledgeOffers();
     if (!actionNotice) {
-      const setup = hostSetupRequired ? new UiError(
+      const setup = hostSetupRequired && accessMode !== 'host_account' ? new UiError(
         '宿主机协助服务尚未就绪。请在 VOS 宿主机运行 V-Knock 安装脚本。',
         'The host support service is not ready. Run the V-Knock installer on the VOS host.'
       ) : undefined;

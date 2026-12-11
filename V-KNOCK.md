@@ -68,6 +68,38 @@ HTTPS endpoint on 1180 is forwarded through its own temporary relay port. The VO
 continues to apply and the browser validates the VOS endpoint certificate.
 Keep access to the relay range limited to the intended operators.
 
+## Devices without the host installer
+
+A VOS host that never ran the host installer has no managed account, no
+dedicated SSH listener and no host agent. V-Knock still supports that host.
+The application container keeps the relay tunnel itself and the developer
+logs in with a built-in host account.
+
+The container confirms the host accounts before it serves a session. It
+tries every candidate in `KNOCK_FALLBACK_ACCOUNTS` and reports the first
+one the host accepts, so the device decides which account to use. The
+control service only checks that the reported account is a non-root name
+and never approves a single device.
+
+The fallback uses these settings:
+
+- `KNOCK_FALLBACK_SSH_TARGET` — the host SSH service as the container sees
+  it. Defaults to `${VOS_HOST_GW_IP}:22`.
+- `KNOCK_FALLBACK_WEB_TARGET` — the VOS gateway that serves the device
+  pages. Defaults to `${VOS_HOST_GW_IP}:1180`.
+- `KNOCK_FALLBACK_ACCOUNTS` — comma-separated `user:password` candidates.
+  Defaults to `ictrek:ictrek,vivibit:vivibit_inc`.
+
+The host agent owns every session while it runs. The container takes a
+session over only after the host agent stops answering its preflight
+check. Nothing of the installer is assumed to exist: the fallback creates
+no account, no listener and no host file.
+
+`GET /app/com.ictrek.v-knock/api/knock/device` reports `access_mode`. It
+is `host_agent` while the host agent runs and `host_account` when the
+fallback serves the device. The session response carries the account in
+`user`.
+
 ## Provisioning
 
 The installer supplies `KNOCK_API_URL` or `KNOCK_API_URL_FILE` (HTTPS, loopback HTTP for tests),
@@ -184,6 +216,9 @@ registers the device token on the control server.
 客户选择时长并发起后，将本机 UUID 和六位配对码告知开发者。开发者在 Knock 验证配对码并提交公钥接单后开始计时。开发者也可对曾协助过的设备发起并填写时长，客户直接批准或拒绝，设备写入公钥后开始计时。SSH 用开发者自持私钥配合限时公钥登录。协助同时提供
 1180 的 VOS 页面。设备端仍然使用原有的 VOS 登录。协助结束或到期时，
 设备停止临时转发并撤销公钥。
+
+未运行宿主安装脚本的设备同样可用：应用容器自行维持中继隧道，并确认宿主机
+接受的内置账号后随会话上报，服务端只校验账号名不是 root，不做逐台审批。
 
 默认中继由部署方通过受保护的配置文件预置。更换默认服务器时更新受管地址
 或预置配置即可。高级设置的 CLI 只报告默认或自定义状态，保存与重置接口均

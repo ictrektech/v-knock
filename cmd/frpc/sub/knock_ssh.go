@@ -91,7 +91,11 @@ func knockSSHCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return serveKnockSSH(ctx, args[0])
+			mode, err := knockManagedSupportMode()
+			if err != nil {
+				return err
+			}
+			return serveKnockSSH(ctx, args[0], mode)
 		},
 	}
 }
@@ -113,10 +117,23 @@ func readSSHSession(ctx context.Context, id string) (approvedSSH, error) {
 	return approvedSSH{}, errKnockSessionUnavailable
 }
 
-func serveKnockSSH(parent context.Context, id string) error {
+// knockSupportMode selects how the device reaches the host. The managed
+// mode uses the dedicated key-only listener that the host installer created.
+// The fallback mode uses the host's own SSH service with a built-in account
+// and exists on devices where the installer never ran.
+type knockSupportMode struct {
+	fallback  bool
+	sshTarget netip.AddrPort
+	webTarget netip.AddrPort
+	account   string
+}
+
+// knockManagedSupportMode reads the endpoints that the host installer
+// prepared for the dedicated support listener.
+func knockManagedSupportMode() (knockSupportMode, error) {
 	target, err := netip.ParseAddrPort(os.Getenv("KNOCK_SSH_TARGET"))
 	if err != nil || !target.Addr().Is4() || !target.Addr().IsLoopback() || target.Port() == 0 {
-		return errors.New("KNOCK_SSH_TARGET must be a dedicated loopback SSH listener")
+		return knockSupportMode{}, errors.New("KNOCK_SSH_TARGET must be a dedicated loopback SSH listener")
 	}
 	webAddress := os.Getenv("KNOCK_WEB_TARGET")
 	if webAddress == "" {
@@ -124,8 +141,13 @@ func serveKnockSSH(parent context.Context, id string) error {
 	}
 	webTarget, err := netip.ParseAddrPort(webAddress)
 	if err != nil || webTarget.Port() != 1180 {
-		return errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
+		return knockSupportMode{}, errors.New("KNOCK_WEB_TARGET must be a VOS IP address on port 1180")
 	}
+	return knockSupportMode{sshTarget: target, webTarget: webTarget}, nil
+}
+
+func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) error {
+	target, webTarget := mode.sshTarget, mode.webTarget
 	_, custom, err := knockRelayFile()
 	if err != nil {
 		return err
@@ -206,6 +228,9 @@ func serveKnockSSH(parent context.Context, id string) error {
 		host = relay.ServerAddr
 	}
 	name := "knock-" + id
+	if mode.fallback {
+		name = "knock-fallback-" + id
+	}
 	relay.ClientID = name
 	if sessionRelay {
 		relay.ClientID = "knock-session-" + id
@@ -217,11 +242,14 @@ func serveKnockSSH(parent context.Context, id string) error {
 	if sourceIP.Equal(net.IPv4(127, 0, 0, 1)) || sourceIP.Equal(net.IPv4(127, 0, 0, 0)) {
 		sourceIP = net.IPv4(127, 1, 0, 1)
 	}
-	bridge, err := openKnockSSHBridge(bridgeCtx, target, sourceIP)
-	if err != nil {
-		return err
+	sshTarget := target
+	if !mode.fallback {
+		bridge, err := openKnockSSHBridge(bridgeCtx, target, sourceIP)
+		if err != nil {
+			return err
+		}
+		sshTarget = bridge.Addr().(*net.TCPAddr).AddrPort()
 	}
-	sshTarget := bridge.Addr().(*net.TCPAddr).AddrPort()
 	sshProxy := knockTCPProxy(name, sshTarget)
 	webProxy := knockTCPProxy(name+"-web", webTarget)
 	if credential.Token != "" {
@@ -250,23 +278,31 @@ func serveKnockSSH(parent context.Context, id string) error {
 			return err
 		}
 	}
-	accounts, managed, err := knockAccounts(parent)
-	if err != nil {
-		return err
-	}
+	user := mode.account
 	var users []string
-	if managed {
-		for _, account := range accounts {
-			users = append(users, account.name)
+	removeKey := func() error { return nil }
+	if !mode.fallback {
+		accounts, managed, accountErr := knockAccounts(parent)
+		if accountErr != nil {
+			return accountErr
 		}
-	}
-	keyExpiry := session.ExpiresAt
-	if session.Initiator == "developer" && session.AccessStartedAt == nil {
-		keyExpiry = configuredEnd
-	}
-	removeKey, err := installKnockAccountKeys(accounts, id, session.PublicKey, keyExpiry, sourceIP)
-	if err != nil {
-		return err
+		if managed {
+			for _, account := range accounts {
+				users = append(users, account.name)
+			}
+		}
+		if len(accounts) != 0 {
+			user = accounts[0].name
+		}
+		keyExpiry := session.ExpiresAt
+		if session.Initiator == "developer" && session.AccessStartedAt == nil {
+			keyExpiry = configuredEnd
+		}
+		installed, installErr := installKnockAccountKeys(accounts, id, session.PublicKey, keyExpiry, sourceIP)
+		if installErr != nil {
+			return installErr
+		}
+		removeKey = installed
 	}
 	if session.Initiator != "" && session.AccessStartedAt == nil {
 		var response bytes.Buffer
@@ -287,7 +323,7 @@ func serveKnockSSH(parent context.Context, id string) error {
 		defer close(done)
 		relayError = service.Run(ctx)
 	}()
-	err = monitorKnockSSH(ctx, service, done, session, name, accounts[0].name, users, target, webTarget, host, resumable)
+	err = monitorKnockSSH(ctx, service, done, session, name, user, users, target, webTarget, host, resumable)
 	cancel()
 	closeBridge()
 	<-done
@@ -432,6 +468,10 @@ func knockWatchSSHCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			mode, err := knockManagedSupportMode()
+			if err != nil {
+				return err
+			}
 			if path := os.Getenv(knockPreflightEnv); path != "" {
 				closeSocket, err := listenKnockPreflight(ctx, path)
 				if err != nil {
@@ -482,7 +522,7 @@ func knockWatchSSHCommand() *cobra.Command {
 						runners.Go(func() {
 							defer running.Delete(session.ID)
 							defer release()
-							if err := serveKnockSSH(ctx, session.ID); err != nil {
+							if err := serveKnockSSH(ctx, session.ID, mode); err != nil {
 								slog.Warn("Knock support failed", "source", "host_agent", "session_id", session.ID, "reason", knockSupportDiagnostic(err))
 								if !resumable {
 									_ = knockRequest(ctx, "POST", sessionsPath+"/"+session.ID+"/end", nil, io.Discard)
