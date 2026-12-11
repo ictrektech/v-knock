@@ -133,6 +133,9 @@ type knockSupportMode struct {
 	sshTarget netip.AddrPort
 	webTarget netip.AddrPort
 	account   string
+	// password belongs to the built-in account. The fallback path uses it to
+	// install the session key on the host, so the developer never needs it.
+	password string
 }
 
 // knockManagedSupportMode reads the endpoints that the host installer
@@ -289,6 +292,13 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 	user := mode.account
 	var users []string
 	removeKey := func() error { return nil }
+	// keyInstalled records whether the session key reached the host account.
+	// The console tells the developer which credential the session accepts.
+	keyInstalled := !mode.fallback
+	keyExpiry := session.ExpiresAt
+	if session.Initiator == "developer" && session.AccessStartedAt == nil {
+		keyExpiry = configuredEnd
+	}
 	if !mode.fallback {
 		accounts, managed, accountErr := knockAccounts(parent)
 		if accountErr != nil {
@@ -302,19 +312,37 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 		if len(accounts) != 0 {
 			user = accounts[0].name
 		}
-		keyExpiry := session.ExpiresAt
-		if session.Initiator == "developer" && session.AccessStartedAt == nil {
-			keyExpiry = configuredEnd
-		}
 		installed, installErr := installKnockAccountKeys(accounts, id, session.PublicKey, keyExpiry, sourceIP)
 		if installErr != nil {
 			return installErr
 		}
 		removeKey = installed
+	} else if session.PublicKey != "" && mode.password != "" {
+		// The fallback path has no host agent, so the container installs the
+		// session key on the host with the built-in account password. The
+		// developer logs in with the key they submitted and never receives the
+		// account password.
+		installed, installErr := knockFallbackInstallKey(parent, mode.sshTarget,
+			knockFallbackAccount{name: mode.account, password: mode.password}, id, session.PublicKey, keyExpiry)
+		if installErr != nil {
+			slog.Warn("Knock session key installation failed", "source", "host_account",
+				"session_id", id, "reason", installErr.Error())
+			keyInstalled = false
+		} else {
+			removeKey = installed
+			keyInstalled = true
+		}
 	}
 	if session.Initiator != "" && session.AccessStartedAt == nil {
 		var response bytes.Buffer
-		if err := knockRequest(parent, "POST", sessionsPath+"/"+id+"/key-installed", nil, &response); err != nil {
+		// The report tells the console whether the session key reached the
+		// host, so it can show the credential the developer has to use.
+		report, err := json.Marshal(map[string]bool{"installed": keyInstalled})
+		if err != nil {
+			_ = removeKey()
+			return err
+		}
+		if err := knockRequest(parent, "POST", sessionsPath+"/"+id+"/key-installed", bytes.NewReader(report), &response); err != nil {
 			_ = removeKey()
 			return err
 		}

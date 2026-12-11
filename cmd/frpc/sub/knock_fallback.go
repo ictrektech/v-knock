@@ -145,6 +145,16 @@ func (r *knockFallbackResolver) confirm(ctx context.Context) (string, error) {
 	return account, err
 }
 
+// credential returns the built-in account credentials for a confirmed account.
+func (r *knockFallbackResolver) credential(name string) (knockFallbackAccount, bool) {
+	for _, account := range r.config.accounts {
+		if account.name == name {
+			return account, true
+		}
+	}
+	return knockFallbackAccount{}, false
+}
+
 // known reports the confirmed account without contacting the host again.
 func (r *knockFallbackResolver) known() string {
 	r.mu.Lock()
@@ -176,6 +186,20 @@ func knockFallbackAccountForLogin(ctx context.Context, config knockFallbackConfi
 	return "", errors.New("no built-in host account accepts password authentication")
 }
 
+// knockFallbackAuthMethods authenticates with the built-in account password.
+func knockFallbackAuthMethods(account knockFallbackAccount) []ssh.AuthMethod {
+	return []ssh.AuthMethod{
+		ssh.Password(account.password),
+		ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+			answers := make([]string, len(questions))
+			for i := range answers {
+				answers[i] = account.password
+			}
+			return answers, nil
+		}),
+	}
+}
+
 // knockFallbackLogin reports whether the host accepts the account password.
 func knockFallbackLogin(ctx context.Context, target netip.AddrPort, account knockFallbackAccount) (bool, error) {
 	dialer := net.Dialer{Timeout: 4 * time.Second}
@@ -187,16 +211,7 @@ func knockFallbackLogin(ctx context.Context, target netip.AddrPort, account knoc
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	client, channels, requests, err := ssh.NewClientConn(conn, target.String(), &ssh.ClientConfig{
 		User: account.name,
-		Auth: []ssh.AuthMethod{
-			ssh.Password(account.password),
-			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
-				answers := make([]string, len(questions))
-				for i := range answers {
-					answers[i] = account.password
-				}
-				return answers, nil
-			}),
-		},
+		Auth: knockFallbackAuthMethods(account),
 		// The probe only confirms that a built-in account can authenticate on
 		// this device. The support tunnel reaches the same host service, so the
 		// probe does not need to verify its host key.
@@ -281,11 +296,13 @@ func knockFallbackBroker(ctx context.Context, preflight string, resolver *knockF
 					if !resumable {
 						attempted.Store(session.ID, true)
 					}
+					credential, _ := resolver.credential(account)
 					mode := knockSupportMode{
 						fallback:  true,
 						sshTarget: resolver.config.sshTarget,
 						webTarget: resolver.config.webTarget,
 						account:   account,
+						password:  credential.password,
 					}
 					if err := serveKnockSSH(ctx, session.ID, mode); err != nil {
 						slog.Warn("Knock support failed", "source", "host_agent", "session_id", session.ID, "reason", knockSupportDiagnostic(err))
