@@ -223,6 +223,14 @@ TIMER
     systemctl daemon-reload
     systemctl enable vos-knock-host.service >/dev/null 2>&1
     systemctl enable --now vos-knock-host-refresh.timer >/dev/null 2>&1
+    if [[ ${VKNOCK_DEFER_START:-0} == 1 ]]; then
+        # The installer runs before the app container exists, so the host agent
+        # cannot restore the managed credentials yet. Hand the unit to systemd
+        # and let it retry until the application is running.
+        systemctl enable --now --no-block vos-knock-host.service >/dev/null 2>&1 || true
+        echo "V-Knock host agent scheduled for vos_support"
+        exit 0
+    fi
     if systemctl is-active --quiet vos-knock-watcher.service; then
         systemctl start --no-block vos-knock-host-refresh.service
         echo "V-Knock host agent update scheduled after active support ends"

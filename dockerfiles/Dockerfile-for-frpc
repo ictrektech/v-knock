@@ -34,4 +34,11 @@ RUN apk add --no-cache tzdata
 
 COPY --from=building /building/bin/frpc /usr/bin/frpc
 
+# Host provisioning helpers. The bootstrap script provisions the V-Knock host
+# agent during installation; the installer is copied onto the host by it.
+COPY ictrek.app/scripts/bootstrap-host.sh /usr/local/libexec/vos-knock/bootstrap-host.sh
+COPY ictrek.app/scripts/install_host.sh /usr/local/libexec/vos-knock/install_host.sh
+RUN chmod 0755 /usr/local/libexec/vos-knock/bootstrap-host.sh \
+    && chmod 0750 /usr/local/libexec/vos-knock/install_host.sh
+
 ENTRYPOINT ["/usr/bin/frpc"]

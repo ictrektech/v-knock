@@ -35,9 +35,9 @@ profiles:
 require-profiles: true
 lifecycle:
   initialize:
-    - {kind: trusted-host-action, name: reconcile-support}
+    - {kind: docker-compose-service, name: v-knock-host-bootstrap}
   upgrade:
-    - {kind: trusted-host-action, name: reconcile-support}
+    - {kind: docker-compose-service, name: v-knock-host-bootstrap}
 storage:
   directories:
     - path: data

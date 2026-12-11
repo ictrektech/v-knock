@@ -17,6 +17,8 @@ SHEETS = {
     "V_KNOCK_AMD_CPU_IMAGE": "AMD_with_mxn100",
     "V_KNOCK_ARM_CPU_IMAGE": "ARM_without_cuda",
 }
+BOOTSTRAP_IMAGE_KEY = "V_KNOCK_BOOTSTRAP_IMAGE"
+IMAGE_TAG = re.compile(r"(?:amd|arm)_(\d+\.\d+\.\d+)-([0-9a-f]+)")
 FILES = ("manifest.yml", "docker-compose.yml", "configs.yml", "routers.yml",
          "README.zh-CN.md", "README.en.md", "icon.png")
 IMAGE = re.compile(r"^[\w.-]+\.[\w.-]+/[\w./-]+:[\w.-]+$")
@@ -90,12 +92,36 @@ def encrypted_relay(required):
     return envelope
 
 
+def bootstrap_image(images, version):
+    """Derive the multi-architecture tag used by the host bootstrap service.
+
+    The per-architecture images are published as "{arch}_{version}-{sha}". The
+    bootstrap service has to run on every device architecture, so it references
+    a manifest list that carries both images under "{version}-{sha}".
+    """
+    amd_repo, amd_tag = images["V_KNOCK_AMD_CPU_IMAGE"].rsplit(":", 1)
+    arm_repo, arm_tag = images["V_KNOCK_ARM_CPU_IMAGE"].rsplit(":", 1)
+    if amd_repo != arm_repo:
+        raise SystemExit("The architecture images must share one repository")
+    amd = IMAGE_TAG.fullmatch(amd_tag)
+    arm = IMAGE_TAG.fullmatch(arm_tag)
+    if not amd or not arm or amd.groups() != arm.groups():
+        raise SystemExit(f"Unexpected image tags {amd_tag} and {arm_tag}")
+    if amd.group(1) != version:
+        raise SystemExit(f"The image version {amd.group(1)} does not match the package {version}")
+    return f"{amd_repo}:{amd.group(1)}-{amd.group(2)}"
+
+
 def build(output_dir, version, images, relay):
     source = Path(__file__).resolve().parents[1] / "src"
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit("Invalid package version")
     if set(images) != set(SHEETS) or any(not IMAGE.fullmatch(image) for image in images.values()):
         raise SystemExit("Invalid or missing full registry image paths")
+    published = dict(images)
+    published[BOOTSTRAP_IMAGE_KEY] = bootstrap_image(images, version)
+    if not IMAGE.fullmatch(published[BOOTSTRAP_IMAGE_KEY]):
+        raise SystemExit("Invalid bootstrap image path")
     control_url = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_URL", "")
     control_ip = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_IP", "")
     if control_url:
@@ -107,7 +133,7 @@ def build(output_dir, version, images, relay):
         if not control_url or "%" in control_ip:
             raise SystemExit("A bootstrap control IP requires an HTTPS URL and an unscoped IP address")
         control_ip = str(ipaddress.ip_address(control_ip))
-    files = {".env": "".join(f"{key}={image}\n" for key, image in images.items()).encode()}
+    files = {".env": "".join(f"{key}={image}\n" for key, image in published.items()).encode()}
     for name in FILES:
         content = (source/name).read_bytes()
         if name != "icon.png":
@@ -116,7 +142,7 @@ def build(output_dir, version, images, relay):
                 content = content.replace(b"__KNOCK_ENCRYPTED_RELAY_CONFIG__", relay)
                 content = content.replace(b"__KNOCK_BOOTSTRAP_CONTROL_URL__", json.dumps(control_url).encode())
                 content = content.replace(b"__KNOCK_BOOTSTRAP_CONTROL_IP__", json.dumps(control_ip).encode())
-                for key, image in images.items():
+                for key, image in published.items():
                     content = content.replace(("${" + key + "}").encode(), image.encode())
                 if re.search(rb"\$\{[A-Z_]+_IMAGE\}", content):
                     raise SystemExit("Unrendered compose image variables")
