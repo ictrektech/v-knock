@@ -99,7 +99,9 @@ On a VOS deployment with the trusted V-Knock host action enabled, install or upg
 
 ### Set up support on a new VOS host
 
-After installing V-Knock from the VOS App Store, run `sudo bash v-knock-host-install.sh --auto` on the VOS host. Use the installer from the same GitHub release as the app. The installer creates the device credential locally, registers it over HTTPS, and prepares the host support service. Run it again to reapply the installation after a transient connection failure. Device approval and pairing remain part of the normal support workflow.
+Installing V-Knock from the VOS App Store is enough. The package starts a `v-knock-host-bootstrap` service next to the application. It registers the device over HTTPS, stores the enrollment in `/etc/vos-knock/enrollment.json` on the VOS host and hands `vos-knock-host.service` to systemd. The bootstrap service idles as an unprivileged process once the host agent is in place and records the outcome in `/etc/vos-knock/bootstrap-status`. Device approval and pairing remain part of the normal support workflow.
+
+Run `sudo bash v-knock-host-install.sh --auto` on the VOS host only to repair a host whose bootstrap did not complete. Use the installer from the same GitHub release as the app.
 
 For a deployment that enables automatic enrollment, set `KNOCK_BOOTSTRAP_CONTROL_URL` in the app package release and optionally set `KNOCK_BOOTSTRAP_CONTROL_IP` for networks where Docker cannot resolve that hostname. The URL and IP are published in the package and must contain no credentials. Previous enrollments can continue using their existing configuration.
 

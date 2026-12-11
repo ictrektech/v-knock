@@ -22,6 +22,6 @@
 
 ### 新机初始化
 
-安装 V-Knock 后，宿主机管理员使用同版本 GitHub Release 中的脚本，在 VOS 宿主机执行一次 `sudo bash v-knock-host-install.sh --auto`。脚本会登记设备并启用宿主机协助服务，随后可打开「远程协助」发起请求。
+从应用商店安装 V-Knock 即完成初始化。应用会同时启动宿主代理准备服务：通过 HTTPS 登记设备，把登记凭据写入 VOS 宿主机的 `/etc/vos-knock/enrollment.json`，并把 `vos-knock-host.service` 交给 systemd。随后直接打开「远程协助」发起请求。
 
-如果应用提示宿主机协助服务尚未就绪，请在 VOS 宿主机运行安装脚本，再打开「远程协助」。
+如果应用提示宿主机协助服务尚未就绪，请查看 VOS 宿主机上的 `/etc/vos-knock/bootstrap-status`，必要时执行同版本 GitHub Release 中的 `sudo bash v-knock-host-install.sh --auto`。

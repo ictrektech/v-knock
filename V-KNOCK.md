@@ -125,10 +125,18 @@ still use a protected legacy relay file with an unsealed package. A custom
 relay override takes priority over the packaged default.
 
 For a fresh VOS device using a control server that allows automatic enrollment,
-install the app and run `sudo bash v-knock-host-install.sh --auto` on the VOS
-host. Use the script from the same release as the app. The package supplies the
-HTTPS control URL and may supply a fallback IP. The installer generates and
-stores the device credential locally, registers it, and starts the host watcher.
+install the app from the VOS App Store. The package starts a
+`v-knock-host-bootstrap` service next to the application. It registers the
+device, stores the enrollment in `/etc/vos-knock/enrollment.json` on the VOS
+host and hands `vos-knock-host.service` to systemd. The service idles as an
+unprivileged process once the host agent is in place and records the outcome
+in `/etc/vos-knock/bootstrap-status`. The package supplies the HTTPS control
+URL and may supply a fallback IP. The installer generates and stores the device
+credential locally, registers it, and starts the host watcher.
+
+Run `sudo bash v-knock-host-install.sh --auto` on the VOS host only to repair a
+host whose bootstrap did not complete. Use the script from the same release as
+the app.
 
 The installer calls `PUT /api/v1/sessions/device-self-enrollment` over that HTTPS
 URL. It sends the generated 64-character lowercase hexadecimal credential as

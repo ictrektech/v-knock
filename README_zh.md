@@ -83,7 +83,9 @@ GitHub Actions 通过 `FRPS_CONFIG` 和 `KNOCK_CONFIG_KEY` 加密默认中继设
 
 ### 新 VOS 设备初始化
 
-从应用商店安装 V-Knock 后，在 VOS 宿主机执行 `sudo bash v-knock-host-install.sh --auto`。脚本取自同版本 GitHub Release。脚本在本机生成设备凭据，通过 HTTPS 登记，并准备宿主机协助服务。网络临时失败后可以重跑。发起、批准和配对仍在原有界面完成。
+从应用商店安装 V-Knock 即可完成初始化。应用包会同时启动 `v-knock-host-bootstrap` 服务：通过 HTTPS 登记设备，把登记凭据写入 VOS 宿主机的 `/etc/vos-knock/enrollment.json`，并把 `vos-knock-host.service` 交给 systemd。宿主代理就位后，该服务以降权进程常驻，并在 `/etc/vos-knock/bootstrap-status` 记录结果。发起、批准和配对仍在原有界面完成。
+
+只有在宿主代理准备失败时，才需要在 VOS 宿主机执行 `sudo bash v-knock-host-install.sh --auto`。脚本取自同版本 GitHub Release。
 
 发布使用自动登记的应用包时，配置 `KNOCK_BOOTSTRAP_CONTROL_URL`。Docker 无法解析该域名的网络可以配置 `KNOCK_BOOTSTRAP_CONTROL_IP`。这两个值会写入应用包，应只包含地址。已登记的设备继续使用已有配置。
 
