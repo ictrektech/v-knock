@@ -154,7 +154,7 @@ func loadKnockRelay() (*v1.ClientCommonConfig, bool, error) {
 }
 
 func openManagedRelay(sealed string) (*v1.ClientCommonConfig, error) {
-	keyPath := os.Getenv("KNOCK_CONFIG_KEY_FILE")
+	keyPath := knockManagedFile("KNOCK_CONFIG_KEY_FILE")
 	if !filepath.IsAbs(keyPath) {
 		return nil, errors.New("VOS runtime relay key is not configured")
 	}

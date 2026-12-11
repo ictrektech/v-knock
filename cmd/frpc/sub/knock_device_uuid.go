@@ -30,7 +30,7 @@ func readKnockDeviceUUID(path string) (string, error) {
 }
 
 func enrolledKnockUUID(fallback string) string {
-	if tokenFile := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); tokenFile != "" {
+	if tokenFile := knockManagedFile("KNOCK_DEVICE_TOKEN_FILE"); tokenFile != "" {
 		if value, err := readKnockDeviceUUID(filepath.Join(filepath.Dir(tokenFile), "enrolled-uuid")); err == nil {
 			return value
 		}

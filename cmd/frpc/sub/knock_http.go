@@ -21,7 +21,7 @@ var loadKnockHTTP = sync.OnceValues(func() (*http.Client, error) {
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	path := os.Getenv("KNOCK_API_CA_FILE")
+	path := knockManagedFile("KNOCK_API_CA_FILE")
 	if path == "" {
 		return client, nil
 	}
@@ -49,7 +49,7 @@ func knockHTTPForControl(base *url.URL) (*http.Client, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	urlFile := os.Getenv("KNOCK_API_URL_FILE")
+	urlFile := knockManagedFile("KNOCK_API_URL_FILE")
 	if urlFile == "" || base.Scheme != "https" {
 		return client, func() {}, nil
 	}

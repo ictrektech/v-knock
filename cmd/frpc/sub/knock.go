@@ -80,7 +80,7 @@ func sendKnockRequest(cmd *cobra.Command, method, path string) error {
 
 func knockRequest(ctx context.Context, method, path string, body io.Reader, output io.Writer) error {
 	token := os.Getenv("KNOCK_DEVICE_TOKEN")
-	if file := os.Getenv("KNOCK_DEVICE_TOKEN_FILE"); file != "" {
+	if file := knockManagedFile("KNOCK_DEVICE_TOKEN_FILE"); file != "" {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			return fmt.Errorf("device authentication is not provisioned")
@@ -96,7 +96,7 @@ func knockRequest(ctx context.Context, method, path string, body io.Reader, outp
 
 func knockRequestWithCredential(ctx context.Context, method, path string, body io.Reader, output io.Writer, token string) error {
 	apiURL := os.Getenv("KNOCK_API_URL")
-	if path := os.Getenv("KNOCK_API_URL_FILE"); path != "" {
+	if path := knockManagedFile("KNOCK_API_URL_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("support service is not provisioned")

@@ -30,6 +30,10 @@ const knockAppID = "com.ictrek.v-knock"
 func knockAppCommand() *cobra.Command {
 	return &cobra.Command{Use: "app", Short: "Serve the VOS device support page", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// The platform only writes the managed credentials when it
+			// installs the application, so the application keeps its own
+			// copy and survives a platform restart.
+			syncKnockManagedCredentials()
 			userinfo, err := url.Parse(os.Getenv("KNOCK_VOS_USERINFO"))
 			if err != nil || userinfo == nil || userinfo.Host == "" ||
 				(userinfo.Scheme != "http" && userinfo.Scheme != "https") || userinfo.User != nil {
