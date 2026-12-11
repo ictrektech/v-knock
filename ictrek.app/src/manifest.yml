@@ -33,11 +33,6 @@ profiles:
     caps: {arch: arm64}
     conflicts: [amd-cpu]
 require-profiles: true
-lifecycle:
-  initialize:
-    - {kind: docker-compose-service, name: v-knock-host-bootstrap}
-  upgrade:
-    - {kind: docker-compose-service, name: v-knock-host-bootstrap}
 storage:
   directories:
     - path: data

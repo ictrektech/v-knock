@@ -61,14 +61,14 @@ services:
       KNOCK_APP_IMAGE: ${V_KNOCK_ARM_CPU_IMAGE}
     profiles: [arm-cpu]
 
-  # One-shot host provisioning. The VOS platform runs this service through the
-  # manifest lifecycle while installing or upgrading the application, before
-  # the application container exists. It registers the device against the
-  # control service and hands the host agent to systemd. The dedicated profile
-  # keeps `docker compose up` from leaving the privileged container running.
+  # Host provisioning. The VOS platform starts this service together with the
+  # application, so a fresh device provisions the host agent on its own. It
+  # registers the device against the control service and hands the host agent
+  # to systemd, then idles as an unprivileged process so the application
+  # stack stays healthy.
   v-knock-host-bootstrap:
     image: ${V_KNOCK_BOOTSTRAP_IMAGE}
-    profiles: [host-bootstrap]
+    profiles: [amd-cpu, arm-cpu]
     user: root
     privileged: true
     pid: host
@@ -81,7 +81,7 @@ services:
     networks:
       vos_default:
         aliases: [v-knock-host-bootstrap]
-    restart: "no"
+    restart: unless-stopped
 
 networks:
   vos_default:
