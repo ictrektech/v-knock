@@ -151,7 +151,10 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/history" && r.Method == http.MethodGet:
 		a.localHistory(w)
 	case path == "/device" && r.Method == http.MethodGet:
-		_ = json.NewEncoder(w).Encode(map[string]string{"uuid": enrolledKnockUUID(a.deviceUUID)})
+		_ = json.NewEncoder(w).Encode(struct {
+			UUID              string `json:"uuid"`
+			HostSetupRequired bool   `json:"host_setup_required,omitempty"`
+		}{enrolledKnockUUID(a.deviceUUID), knockHostSetupRequired(a.preflight)})
 	case path == "/relay":
 		a.relaySettings(w, r)
 	case path == "/sessions" && r.Method == http.MethodGet:

@@ -61,6 +61,7 @@ let renderedSessions = '';
 let relayMode;
 let notice;
 let actionNotice = false;
+let hostSetupRequired = false;
 
 function renderLanguage() {
   document.documentElement.lang = locale;
@@ -276,10 +277,10 @@ function render() {
 }
 async function loadDeviceIdentity() {
   try {
-    const {uuid} = await api('device');
-    if (!uuid) return;
-    byID('device-uuid').textContent = uuid;
-    byID('device-identity').hidden = false;
+    const {uuid, host_setup_required} = await api('device');
+    hostSetupRequired = host_setup_required === true;
+    byID('device-uuid').textContent = uuid || '';
+    byID('device-identity').hidden = !uuid;
   } catch {
     // The normal session refresh reports connection or sign-in problems.
   }
@@ -300,7 +301,7 @@ async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
-    const [relay, stored, current] = await Promise.allSettled([api('relay'), api('history'), api('sessions')]);
+    const [relay, stored, current] = await Promise.allSettled([api('relay'), api('history'), api('sessions'), loadDeviceIdentity()]);
     if (relay.status === 'fulfilled') {
       relayMode = relay.value.mode;
       byID('content').hidden = false;
@@ -321,7 +322,13 @@ async function refresh() {
       render();
     }
     if (!offline) acknowledgeOffers();
-    if (!actionNotice) setNotice(offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined);
+    if (!actionNotice) {
+      const setup = hostSetupRequired ? new UiError(
+        '宿主机协助服务尚未就绪。请在 VOS 宿主机运行 V-Knock 安装脚本。',
+        'The host support service is not ready. Run the V-Knock installer on the VOS host.'
+      ) : undefined;
+      setNotice(setup || (offline ? current.reason : relay.status === 'rejected' ? relay.reason : undefined));
+    }
   } catch(err) { setNotice(err); }
   finally { refreshing=false; }
 }
@@ -370,6 +377,5 @@ byID('relay').addEventListener('submit',event=>{
 byID('relay-reset').addEventListener('click',()=>void act('relay',()=>api('relay','DELETE')));
 renderLanguage();
 void syncVosLocale();
-void loadDeviceIdentity();
 void refresh();
 setInterval(refresh,4000);

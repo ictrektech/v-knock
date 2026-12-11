@@ -53,8 +53,20 @@ func listenKnockPreflight(ctx context.Context, path string) (func(), error) {
 	return func() { _ = server.Close(); _ = listener.Close() }, nil
 }
 
+func checkKnockHostRelay() error {
+	_, custom, err := knockRelayFile()
+	if err != nil {
+		return err
+	}
+	if !custom && os.Getenv("KNOCK_SESSION_RELAY") == "1" {
+		return nil
+	}
+	_, _, err = loadKnockRelay()
+	return err
+}
+
 func checkKnockHost(ctx context.Context) error {
-	if _, _, err := loadKnockRelay(); err != nil {
+	if err := checkKnockHostRelay(); err != nil {
 		return err
 	}
 	if err := ensureKnockHostAccount(ctx); err != nil {
@@ -105,4 +117,12 @@ func verifyKnockHost(ctx context.Context, path string) bool {
 	}
 	defer response.Body.Close()
 	return response.StatusCode == http.StatusNoContent
+}
+
+func knockHostSetupRequired(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
 }

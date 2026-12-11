@@ -27,3 +27,5 @@ the host keeps the current agent running until active support sessions end.
 ### New host setup
 
 After installing V-Knock, a host administrator runs `sudo bash v-knock-host-install.sh --auto` once on the VOS host, using the script from the matching GitHub release. The script registers the device and prepares the host support service. Then open **Remote support** to request help.
+
+If the app reports that the host support service is not ready, run the installer on the VOS host and reopen Remote support.
