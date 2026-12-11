@@ -333,7 +333,11 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 			keyInstalled = true
 		}
 	}
-	if session.Initiator != "" && session.AccessStartedAt == nil {
+	// The report names the credential the session accepts, so the console
+	// can tell a public key login from the built-in account password. A
+	// customer request already started its work timer when the developer
+	// claimed it, so the session state decides the report.
+	if session.Initiator != "" && session.State == "approved" {
 		var response bytes.Buffer
 		// The report tells the console whether the session key reached the
 		// host, so it can show the credential the developer has to use.
