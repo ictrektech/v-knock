@@ -195,12 +195,21 @@ func (a *knockApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // accessMode reports how this device reaches the host during a session.
 func (a *knockApp) accessMode() (string, string) {
 	if a.preflight != "" && !knockHostSetupRequired(a.preflight) {
+		// The device was upgraded: the host agent owns the sessions again and
+		// the managed account replaces the built-in one.
+		if a.fallback != nil {
+			a.fallback.recordAsync(knockFallbackModeHostAgent, managedKnockUser)
+		}
 		return "host_agent", ""
 	}
 	if a.fallback == nil {
 		return "", ""
 	}
-	return "host_account", a.fallback.known()
+	account := a.fallback.known()
+	if account != "" {
+		a.fallback.recordAsync(knockFallbackModeHostAccount, account)
+	}
+	return "host_account", account
 }
 
 // supportReady reports whether this device can serve a support session. The

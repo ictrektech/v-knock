@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"os/signal"
 	"regexp"
 	"strconv"
@@ -46,6 +47,8 @@ var errKnockRelayUnavailable = errors.New("SSH proxy is not running")
 func knockSupportDiagnostic(err error) string {
 	var status knockStatusError
 	var netErr net.Error
+	var pathErr *os.PathError
+	var execErr *exec.Error
 	switch {
 	case errors.Is(err, errKnockSessionUnavailable):
 		return "authorization_unavailable"
@@ -57,6 +60,10 @@ func knockSupportDiagnostic(err error) string {
 		return "timeout"
 	case errors.Is(err, context.Canceled):
 		return "local_shutdown"
+	case errors.As(err, &pathErr), errors.As(err, &execErr):
+		// A path or exec failure is local. Both satisfy net.Error, so they
+		// must be classified before the network branch.
+		return "local_error"
 	case errors.As(err, &netErr):
 		if netErr.Timeout() {
 			return "timeout"
@@ -152,7 +159,17 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 	if err != nil {
 		return err
 	}
-	sessionRelay := os.Getenv("KNOCK_SESSION_RELAY") == "1" && !custom
+	session, err := readSSHSession(parent, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	resumable := session.ResumeSupported && !custom
+	// The control server issues a per-session relay credential whenever it can
+	// resume a session. That credential replaces the sealed relay settings, which
+	// an enrolled device no longer receives, so the session always reaches the
+	// relay the server selected for it.
+	sessionRelay := !custom && (os.Getenv("KNOCK_SESSION_RELAY") == "1" || resumable)
 	var relay *v1.ClientCommonConfig
 	if !sessionRelay {
 		relay, _, err = loadKnockRelay()
@@ -160,12 +177,6 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 			return err
 		}
 	}
-	session, err := readSSHSession(parent, id)
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	resumable := session.ResumeSupported && !custom
 	if (session.State != "approved" && !(resumable && (session.State == "ready" || session.State == "reconnecting"))) ||
 		!now.Before(session.ExpiresAt) {
 		return errors.New("an active, approved SSH session is required")
@@ -227,14 +238,8 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 	if custom {
 		host = relay.ServerAddr
 	}
-	name := "knock-" + id
-	if mode.fallback {
-		name = "knock-fallback-" + id
-	}
-	relay.ClientID = name
-	if sessionRelay {
-		relay.ClientID = "knock-session-" + id
-	}
+	name, clientID := knockSessionNames(id, mode.fallback, sessionRelay)
+	relay.ClientID = clientID
 	bridgeCtx, closeBridge := context.WithCancel(parent)
 	defer closeBridge()
 	digest := sha256.Sum256([]byte(id))
@@ -270,7 +275,10 @@ func serveKnockSSH(parent context.Context, id string, mode knockSupportMode) err
 		return err
 	}
 
-	if os.Getenv(knockPreflightEnv) != "" {
+	// Only the host agent owns the managed support account. The application
+	// container cannot create it: it runs read-only and carries no useradd, so
+	// the fallback path must not try to manage the host account.
+	if !mode.fallback && os.Getenv(knockPreflightEnv) != "" {
 		check, cancel := context.WithTimeout(parent, 4*time.Second)
 		err := ensureKnockHostAccount(check)
 		cancel()
@@ -534,6 +542,21 @@ func knockWatchSSHCommand() *cobra.Command {
 			}
 		},
 	}
+}
+
+// knockSessionNames returns the proxy name and the client identity for a
+// support session. The relay reserves the plain session names for the leased
+// support proxies, so a session without that lease must not claim one of them.
+func knockSessionNames(id string, fallback, sessionRelay bool) (string, string) {
+	name := "knock-" + id
+	if fallback && !sessionRelay {
+		name = "knock-fallback-" + id
+	}
+	clientID := name
+	if sessionRelay {
+		clientID = "knock-session-" + id
+	}
+	return name, clientID
 }
 
 func knockTCPProxy(name string, target netip.AddrPort) *v1.TCPProxyConfig {

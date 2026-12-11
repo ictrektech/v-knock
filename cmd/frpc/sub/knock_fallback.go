@@ -114,6 +114,10 @@ type knockFallbackResolver struct {
 	mu      sync.Mutex
 	account string
 	checked time.Time
+
+	recordMu   sync.Mutex
+	recorded   knockFallbackRecord
+	recordFile string
 }
 
 func newKnockFallbackResolver() (*knockFallbackResolver, error) {
@@ -121,7 +125,9 @@ func newKnockFallbackResolver() (*knockFallbackResolver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &knockFallbackResolver{config: config}, nil
+	resolver := &knockFallbackResolver{config: config, recordFile: knockFallbackAccountPath()}
+	resolver.restore()
+	return resolver, nil
 }
 
 // confirm returns the host account that accepts password authentication.
@@ -133,6 +139,9 @@ func (r *knockFallbackResolver) confirm(ctx context.Context) (string, error) {
 	}
 	account, err := knockFallbackAccountFor(ctx, r.config)
 	r.account, r.checked = account, time.Now()
+	if err == nil && account != "" {
+		r.recordAsync(knockFallbackModeHostAccount, account)
+	}
 	return account, err
 }
 
