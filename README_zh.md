@@ -75,17 +75,9 @@ GitHub Actions 通过 `FRPS_CONFIG` 和 `KNOCK_CONFIG_KEY` 加密默认中继设
 
 安装此版的宿主安装脚本后，系统会自动检查应用镜像更新。正在协助时保留原宿主代理，等会话结束后再切换。VOS 应用页面可以先升级，已有 SSH 和 VOS 连接继续由原代理承载。
 
-## VOS 管理的安装
+## 仅安装应用
 
-在启用了 V-Knock 宿主机动作的 VOS 上，通过应用商店正常安装或升级即可。VOS 启动协助组件，V-Knock 自动登记设备。发起、批准和连接步骤保持原样。宿主机组件和设备登记凭据由部署方在交付 VOS 时配置。
-
-如果 Docker DNS 无法解析协助服务域名，部署管理员可在设备登记 JSON 的 `control_ip` 中填入已批准的控制服务 IP，再将该文件作为宿主机安装脚本的标准输入。HTTPS 地址和证书域名保持原样。
-
-### 新 VOS 设备初始化
-
-从应用商店安装 V-Knock 即可完成初始化。应用包会同时启动 `v-knock-host-bootstrap` 服务：通过 HTTPS 登记设备，把登记凭据写入 VOS 宿主机的 `/etc/vos-knock/enrollment.json`，并把 `vos-knock-host.service` 交给 systemd。宿主代理就位后，该服务以降权进程常驻，并在 `/etc/vos-knock/bootstrap-status` 记录结果。发起、批准和配对仍在原有界面完成。
-
-只有在宿主代理准备失败时，才需要在 VOS 宿主机执行 `sudo bash v-knock-host-install.sh --auto`。脚本取自同版本 GitHub Release。
+只安装 V-Knock 时，仅启动与设备架构匹配的应用容器。未单独安装宿主代理时，应用使用已有账户模式（`host_account`）。已单独安装且可用的宿主代理优先（`host_agent`）。应用不挂载宿主根目录，不创建宿主账户，也不安装系统服务。升级不会自动卸载旧版已安装的宿主服务。设备 API 和审批流程保持不变。
 
 发布使用自动登记的应用包时，配置 `KNOCK_BOOTSTRAP_CONTROL_URL`。Docker 无法解析该域名的网络可以配置 `KNOCK_BOOTSTRAP_CONTROL_IP`。这两个值会写入应用包，应只包含地址。已登记的设备继续使用已有配置。
 

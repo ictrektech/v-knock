@@ -18,13 +18,9 @@
 
 点击页头「关于」可查看版本 `__APP_VERSION__` 和实际运行的镜像。相对于 VOS 应用页面，`GET about.json` 返回构建信息，包含字符串字段 `version` 和 `image`，无需应用令牌。
 
-启用了宿主机协助组件的 VOS 设备，从应用商店安装后会自动准备宿主代理并登记设备。升级时保留承载现有协助的宿主代理，等会话结束后再切换。
+### 仅安装应用
 
-### 新机初始化
-
-从应用商店安装 V-Knock 即完成初始化。应用会同时启动宿主代理准备服务：通过 HTTPS 登记设备，把登记凭据写入 VOS 宿主机的 `/etc/vos-knock/enrollment.json`，并把 `vos-knock-host.service` 交给 systemd。随后直接打开「远程协助」发起请求。
-
-如果应用提示宿主机协助服务尚未就绪，请查看 VOS 宿主机上的 `/etc/vos-knock/bootstrap-status`，必要时执行同版本 GitHub Release 中的 `sudo bash v-knock-host-install.sh --auto`。
+只安装 V-Knock 时，仅启动与设备架构匹配的应用容器。未单独安装宿主代理时，应用使用已有账户模式（`host_account`）。已单独安装且可用的宿主代理优先（`host_agent`）。应用不挂载宿主根目录，不创建宿主账户，也不安装系统服务。升级不会自动卸载旧版已安装的宿主服务。设备 API 和审批流程保持不变。
 
 ## 离线启动与存储
 

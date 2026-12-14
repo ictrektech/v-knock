@@ -91,33 +91,6 @@ services:
       KNOCK_APP_IMAGE: ${V_KNOCK_ARM_CPU_IMAGE}
     profiles: [arm-cpu]
 
-  # Host provisioning. The VOS platform starts this service together with the
-  # application, so a fresh device provisions the host agent on its own. It
-  # registers the device against the control service and hands the host agent
-  # to systemd, then idles as an unprivileged process so the application
-  # stack stays healthy.
-  v-knock-host-bootstrap:
-    image: ${V_KNOCK_BOOTSTRAP_IMAGE}
-    profiles: [amd-cpu, arm-cpu]
-    user: root
-    privileged: true
-    pid: host
-    entrypoint: ["/usr/local/libexec/vos-knock/bootstrap-host.sh"]
-    environment:
-      KNOCK_BOOTSTRAP_CONTROL_URL: __KNOCK_BOOTSTRAP_CONTROL_URL__
-      KNOCK_BOOTSTRAP_CONTROL_IP: __KNOCK_BOOTSTRAP_CONTROL_IP__
-    volumes:
-      - type: bind
-        source: /var/run/vos/apps/com.ictrek.v-knock
-        target: /var/run/vos/apps/com.ictrek.v-knock
-        bind: {create_host_path: true}
-      - /:/host
-    networks:
-      vos_default:
-        aliases: [v-knock-host-bootstrap]
-    pull_policy: missing
-    restart: unless-stopped
-
 networks:
   vos_default:
     external: true

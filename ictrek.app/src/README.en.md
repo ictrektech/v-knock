@@ -20,15 +20,9 @@ If the control hostname cannot be resolved, the deployment administrator can pro
 
 Open **About** in the app header to see version `__APP_VERSION__` and the running image. The app serves this metadata as JSON at `GET about.json` relative to its VOS app page. The response has string fields `version` and `image`; it includes build metadata only and does not require an app bearer token.
 
-On VOS deployments with managed host support, installing from the App Store
-automatically sets up the host agent and registers the device. During updates,
-the host keeps the current agent running until active support sessions end.
+### App-only installation
 
-### New host setup
-
-Installing V-Knock from the App Store completes the setup. The app starts a host bootstrap service next to it that registers the device over HTTPS, stores the enrollment in `/etc/vos-knock/enrollment.json` on the VOS host and hands `vos-knock-host.service` to systemd. Then open **Remote support** to request help.
-
-If the app reports that the host support service is not ready, check `/etc/vos-knock/bootstrap-status` on the VOS host and run `sudo bash v-knock-host-install.sh --auto` from the matching GitHub release.
+Installing V-Knock alone runs only the application container for the selected architecture. Without a separately installed host agent, the app uses host account mode (`host_account`). A working external agent takes precedence (`host_agent`). The app does not mount the host root, create host accounts or install system services. Upgrading does not remove previously installed host services. The device API and approval flow are unchanged.
 
 ## Offline startup and storage
 

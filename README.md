@@ -93,15 +93,9 @@ After installing the V-Knock host installer for this version, the host checks fo
 
 If Docker DNS cannot resolve the control hostname, the deployment operator can include its approved address in `control_ip` in the enrollment JSON. The HTTPS URL and certificate hostname stay the same. Run the host installer with that JSON on stdin.
 
-## VOS-managed setup
+## App-only installation
 
-On a VOS deployment with the trusted V-Knock host action enabled, install or upgrade V-Knock through the normal App Store flow. VOS starts the host component and V-Knock registers the device automatically. The app keeps the existing request, approval, and connection workflow. Operators configure the host bootstrap and enrollment grant as part of VOS provisioning.
-
-### Set up support on a new VOS host
-
-Installing V-Knock from the VOS App Store is enough. The package starts a `v-knock-host-bootstrap` service next to the application. It registers the device over HTTPS, stores the enrollment in `/etc/vos-knock/enrollment.json` on the VOS host and hands `vos-knock-host.service` to systemd. The bootstrap service idles as an unprivileged process once the host agent is in place and records the outcome in `/etc/vos-knock/bootstrap-status`. Device approval and pairing remain part of the normal support workflow.
-
-Run `sudo bash v-knock-host-install.sh --auto` on the VOS host only to repair a host whose bootstrap did not complete. Use the installer from the same GitHub release as the app.
+Installing V-Knock alone runs only the application container for the selected architecture. Without a separately installed host agent, the app uses host account mode (`host_account`). A working external agent takes precedence (`host_agent`). The app does not mount the host root, create host accounts or install system services. Upgrading does not remove previously installed host services. The device API and approval flow are unchanged.
 
 For a deployment that enables automatic enrollment, set `KNOCK_BOOTSTRAP_CONTROL_URL` in the app package release and optionally set `KNOCK_BOOTSTRAP_CONTROL_IP` for networks where Docker cannot resolve that hostname. The URL and IP are published in the package and must contain no credentials. Previous enrollments can continue using their existing configuration.
 
