@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"regexp"
@@ -218,24 +219,36 @@ func knockFallbackRunScript(ctx context.Context, host *knockFallbackHost, script
 }
 
 // knockFallbackRunScriptOutput runs a shell script on the host as the account
-// and returns what it printed.
+// and returns what it printed. The output is read until the host closes the
+// channel, because the exit status may arrive before the last output.
 func knockFallbackRunScriptOutput(ctx context.Context, host *knockFallbackHost, script string) (string, error) {
 	session, err := host.client.NewSession()
 	if err != nil {
 		return "", err
 	}
 	defer session.Close()
-	var output bytes.Buffer
-	session.Stdout = &output
-	session.Stderr = &output
+	var failures bytes.Buffer
+	session.Stderr = &failures
+	stdout, err := session.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
 	session.Stdin = strings.NewReader(script)
 	_ = host.conn.SetDeadline(time.Now().Add(knockFallbackKeyTimeout))
 	defer host.conn.SetDeadline(time.Time{})
-	if err := session.Run("sh -s"); err != nil {
-		if message := strings.TrimSpace(output.String()); message != "" {
-			return "", fmt.Errorf("host command failed: %s", message)
-		}
+	if err := session.Start("sh -s"); err != nil {
 		return "", err
 	}
-	return output.String(), nil
+	output, readErr := io.ReadAll(stdout)
+	runErr := session.Wait()
+	if runErr != nil {
+		if message := strings.TrimSpace(failures.String()); message != "" {
+			return "", fmt.Errorf("host command failed: %s", message)
+		}
+		return "", runErr
+	}
+	if readErr != nil {
+		return "", readErr
+	}
+	return string(output), nil
 }
