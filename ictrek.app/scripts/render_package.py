@@ -114,12 +114,16 @@ def bootstrap_image(images, version):
 
 def build(output_dir, version, images, relay):
     source = Path(__file__).resolve().parents[1] / "src"
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+    image_version = version
+    revision = re.fullmatch(r"(\d+\.\d+)\.([1-9]\d*)-vos\.1", version)
+    if revision:
+        image_version = f"{revision[1]}.{int(revision[2]) - 1}"
+    elif not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit("Invalid package version")
     if set(images) != set(SHEETS) or any(not IMAGE.fullmatch(image) for image in images.values()):
         raise SystemExit("Invalid or missing full registry image paths")
     published = dict(images)
-    published[BOOTSTRAP_IMAGE_KEY] = bootstrap_image(images, version)
+    published[BOOTSTRAP_IMAGE_KEY] = bootstrap_image(images, image_version)
     if not IMAGE.fullmatch(published[BOOTSTRAP_IMAGE_KEY]):
         raise SystemExit("Invalid bootstrap image path")
     control_url = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_URL", "")
@@ -178,6 +182,9 @@ def build(output_dir, version, images, relay):
         with tarfile.open(fileobj=outer.extractfile("app.tar.gz"), mode="r:gz") as archive:
             if set(archive.getnames()) != set(files):
                 raise SystemExit("Unexpected inner archive contents")
+    from check_offline import check
+    inner.seek(0)
+    check(inner)
     print(target)
 
 

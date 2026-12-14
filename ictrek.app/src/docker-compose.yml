@@ -1,5 +1,5 @@
 x-v-knock: &v-knock
-  command: ["knock", "app"]
+  pull_policy: missing
   restart: unless-stopped
   environment: &v-knock-environment
     KNOCK_APP_VERSION: "__APP_VERSION__"
@@ -21,8 +21,38 @@ x-v-knock: &v-knock
     KNOCK_HISTORY_FILE: /state/history.json
     KNOCK_ENCRYPTED_RELAY_CONFIG: "__KNOCK_ENCRYPTED_RELAY_CONFIG__"
     KNOCK_CONFIG_KEY_FILE: /var/run/vos/apps/com.ictrek.v-knock/managed/config-key
+  entrypoint:
+    - /bin/sh
+    - -ec
+    - |
+      fail() { echo 'VOS storage not ready: check the original data mount' >&2; exit 1; }
+      # Reject read-only mounts and an unmounted /share on the root filesystem.
+      awk '$$5 == "/state" && $$6 ~ /^rw(,|$$)/ && $$4 !~ /^\/share\// {ok=1} END {exit !ok}' /proc/self/mountinfo || fail
+      test -w /state || fail
+      # Keep the witness outside user data. Never initialize a replacement directory.
+      test ! -L /state/.vos-volume-id || fail
+      if test -f /vos-check/id; then
+        test -s /vos-check/id && test -f /state/.vos-volume-id && test "$$(cat /vos-check/id)" = "$$(cat /state/.vos-volume-id)" || fail
+      else
+        if test ! -e /state/.vos-volume-id; then
+          (set -C; cat /proc/sys/kernel/random/uuid > /state/.vos-volume-id) || fail
+        fi
+        test -s /state/.vos-volume-id || fail
+        cp /state/.vos-volume-id /vos-check/new && mv /vos-check/new /vos-check/id || fail
+      fi
+      exec "$$@"
+    - storage-check
+  command: ["/usr/bin/frpc", "knock", "app"]
   volumes:
-    - ${VOS_APP_STORAGE_PATH}/data:/state
+    - type: bind
+      source: /var/run/vos/apps/com.ictrek.v-knock
+      target: /var/run/vos/apps/com.ictrek.v-knock
+      bind: {create_host_path: true}
+    - type: bind
+      source: ${VOS_APP_STORAGE_PATH}/data
+      target: /state
+      bind: {create_host_path: false}
+    - storage-check:/vos-check
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -77,12 +107,20 @@ services:
       KNOCK_BOOTSTRAP_CONTROL_URL: __KNOCK_BOOTSTRAP_CONTROL_URL__
       KNOCK_BOOTSTRAP_CONTROL_IP: __KNOCK_BOOTSTRAP_CONTROL_IP__
     volumes:
+      - type: bind
+        source: /var/run/vos/apps/com.ictrek.v-knock
+        target: /var/run/vos/apps/com.ictrek.v-knock
+        bind: {create_host_path: true}
       - /:/host
     networks:
       vos_default:
         aliases: [v-knock-host-bootstrap]
+    pull_policy: missing
     restart: unless-stopped
 
 networks:
   vos_default:
     external: true
+
+volumes:
+  storage-check: {}

@@ -44,6 +44,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install offline package checker dependency
+        if: github.event_name == 'push'
+        run: python3 -m pip install 'PyYAML>=6,<7'
       - name: Build pull-mode package
         env:
           FRPS_CONFIG: ${{ secrets.FRPS_CONFIG }}

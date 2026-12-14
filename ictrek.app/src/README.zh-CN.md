@@ -25,3 +25,7 @@
 从应用商店安装 V-Knock 即完成初始化。应用会同时启动宿主代理准备服务：通过 HTTPS 登记设备，把登记凭据写入 VOS 宿主机的 `/etc/vos-knock/enrollment.json`，并把 `vos-knock-host.service` 交给 systemd。随后直接打开「远程协助」发起请求。
 
 如果应用提示宿主机协助服务尚未就绪，请查看 VOS 宿主机上的 `/etc/vos-knock/bootstrap-status`，必要时执行同版本 GitHub Release 中的 `sudo bash v-knock-host-install.sh --auto`。
+
+## 离线启动与存储
+
+离线启动需要本机已缓存所选平台的镜像，且原存储已挂载并可写。应用会自动重建临时运行目录。请保留数据中的隐藏文件 .vos-volume-id。若日志出现 VOS storage not ready，请恢复原存储和标记后重新启用应用。离线时依赖外网的功能仍需联网。API、端口和认证方式保持不变。 远程协助仍需控制端可达。

@@ -87,7 +87,7 @@ During a managed relay upgrade, each approved session keeps its assigned relay. 
 
 ### App and host agent updates
 
-Open **About** in the app header to see the installed V-Knock version and running image. V-Knock releases use the corresponding Knock server version.
+Open **About** in the app header to see the installed V-Knock version and running image. Normal releases match the Knock server. For a packaging-only fix, use update_version.sh --package-only. It reuses the verified server-matched image and reserves the next final patch for the corresponding server release.
 
 After installing the V-Knock host installer for this version, the host checks for app image updates and switches its support agent after existing sessions finish. The VOS app UI can update separately while the host still carries the original SSH and VOS connections.
 
@@ -106,3 +106,9 @@ Run `sudo bash v-knock-host-install.sh --auto` on the VOS host only to repair a 
 For a deployment that enables automatic enrollment, set `KNOCK_BOOTSTRAP_CONTROL_URL` in the app package release and optionally set `KNOCK_BOOTSTRAP_CONTROL_IP` for networks where Docker cannot resolve that hostname. The URL and IP are published in the package and must contain no credentials. Previous enrollments can continue using their existing configuration.
 
 If the host support service is missing, the app reports that setup is needed before requesting support.
+
+## VOS offline startup / 离线启动
+
+离线启动需要本机已缓存所选平台的镜像，且原存储已挂载并可写。应用会自动重建临时运行目录。请保留数据中的隐藏文件 .vos-volume-id。若日志出现 VOS storage not ready，请恢复原存储和标记后重新启用应用。离线时依赖外网的功能仍需联网。API、端口和认证方式保持不变。 远程协助仍需控制端可达。
+
+Offline startup requires cached images for the selected platform and the original writable storage. The app recreates its temporary runtime directory. Keep the hidden .vos-volume-id file with the data. If the log shows VOS storage not ready, restore the original mount and marker before enabling the app again. Online features still require connectivity. APIs, ports and authentication are unchanged. Remote support requires a reachable control service.

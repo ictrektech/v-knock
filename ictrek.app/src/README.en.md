@@ -29,3 +29,7 @@ the host keeps the current agent running until active support sessions end.
 Installing V-Knock from the App Store completes the setup. The app starts a host bootstrap service next to it that registers the device over HTTPS, stores the enrollment in `/etc/vos-knock/enrollment.json` on the VOS host and hands `vos-knock-host.service` to systemd. Then open **Remote support** to request help.
 
 If the app reports that the host support service is not ready, check `/etc/vos-knock/bootstrap-status` on the VOS host and run `sudo bash v-knock-host-install.sh --auto` from the matching GitHub release.
+
+## Offline startup and storage
+
+Offline startup requires cached images for the selected platform and the original writable storage. The app recreates its temporary runtime directory. Keep the hidden .vos-volume-id file with the data. If the log shows VOS storage not ready, restore the original mount and marker before enabling the app again. Online features still require connectivity. APIs, ports and authentication are unchanged. Remote support requires a reachable control service.
