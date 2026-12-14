@@ -34,6 +34,14 @@ func knockAppCommand() *cobra.Command {
 			// installs the application, so the application keeps its own
 			// copy and survives a platform restart.
 			syncKnockManagedCredentials()
+			// A device that never ran the host installer has no platform
+			// credentials, so the application provisions itself before it
+			// serves a session.
+			if state, err := bootstrapKnockDevice(cmd.Context()); err != nil {
+				slog.Info("Knock device provisioning did not finish", "reason", err.Error())
+			} else if state.DeviceID != "" {
+				slog.Info("Knock device provisioned", "device_id", state.DeviceID)
+			}
 			userinfo, err := url.Parse(os.Getenv("KNOCK_VOS_USERINFO"))
 			if err != nil || userinfo == nil || userinfo.Host == "" ||
 				(userinfo.Scheme != "http" && userinfo.Scheme != "https") || userinfo.User != nil {
@@ -82,6 +90,7 @@ func knockAppCommand() *cobra.Command {
 			server := &http.Server{Addr: address, Handler: mux, ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			go knockBootstrapWorker(ctx)
 			go func() {
 				<-ctx.Done()
 				shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)

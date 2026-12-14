@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/spf13/cobra"
 )
 
 // A VOS device normally runs the V-Knock host installer. That script creates
@@ -223,6 +225,28 @@ func knockFallbackLogin(ctx context.Context, target netip.AddrPort, account knoc
 	}
 	_ = ssh.NewClient(client, channels, requests).Close()
 	return true, nil
+}
+
+// knockProbeHostAccountCommand reports the built-in host account the device
+// accepts. It answers the question an operator asks on a device without a
+// host agent: which account reaches this host.
+func knockProbeHostAccountCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "probe-host-account", Short: "Report the built-in host account this device accepts", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceUsage = true
+			resolver, err := newKnockFallbackResolver()
+			if err != nil {
+				return err
+			}
+			account, err := resolver.confirm(cmd.Context())
+			if err != nil {
+				return err
+			}
+			_, err = io.WriteString(cmd.OutOrStdout(), account+"\n")
+			return err
+		},
+	}
 }
 
 // knockHostAgentActive reports whether the host agent still answers. The host

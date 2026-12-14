@@ -48,6 +48,8 @@ func init() {
 		knockRegisterDeviceCommand(),
 		knockEnrollDeviceCommand(),
 		knockSelfEnrollDeviceCommand(),
+		knockBootstrapDeviceCommand(),
+		knockProbeHostAccountCommand(),
 	)
 	rootCmd.AddCommand(knock)
 }
