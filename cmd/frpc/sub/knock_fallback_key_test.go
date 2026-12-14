@@ -22,6 +22,14 @@ import (
 // same authorized_keys file the host would keep.
 func startKnockFallbackKeyHost(t *testing.T, user, password, home string) netip.AddrPort {
 	t.Helper()
+	return startKnockFallbackKeyHostVersion(t, user, password, home, "")
+}
+
+// startKnockFallbackKeyHostVersion runs the same service, but reports a
+// specific identification, so the test can cover the key formats the host
+// service understands.
+func startKnockFallbackKeyHostVersion(t *testing.T, user, password, home, version string) netip.AddrPort {
+	t.Helper()
 	config := &ssh.ServerConfig{
 		PasswordCallback: func(conn ssh.ConnMetadata, given []byte) (*ssh.Permissions, error) {
 			if conn.User() == user && string(given) == password {
@@ -29,6 +37,9 @@ func startKnockFallbackKeyHost(t *testing.T, user, password, home string) netip.
 			}
 			return nil, errors.New("password rejected")
 		},
+	}
+	if version != "" {
+		config.ServerVersion = version
 	}
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

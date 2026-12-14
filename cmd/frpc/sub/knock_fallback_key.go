@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +29,9 @@ type knockFallbackHost struct {
 	client *ssh.Client
 	conn   net.Conn
 	source net.IP
+	// serverVersion identifies the host SSH service, because the service
+	// decides which key formats it accepts.
+	serverVersion string
 }
 
 // knockFallbackInstallKey adds the session public key to the host account and
@@ -41,7 +46,12 @@ func knockFallbackInstallKey(ctx context.Context, target netip.AddrPort, account
 	if err != nil {
 		return nil, err
 	}
-	line := knockFallbackKeyLine(id, key, expiry, host.source)
+	expires, err := knockFallbackExpiry(ctx, host, expiry)
+	if err != nil {
+		_ = host.client.Close()
+		return nil, err
+	}
+	line := knockFallbackKeyLine(id, key, expires, host.source)
 	if err := knockFallbackRunScript(ctx, host, knockFallbackKeyScript(id, line)); err != nil {
 		_ = host.client.Close()
 		return nil, err
@@ -56,17 +66,88 @@ func knockFallbackInstallKey(ctx context.Context, target netip.AddrPort, account
 
 // knockFallbackKeyLine builds the authorized_keys entry. It mirrors the entry
 // the host agent writes: the key is restricted, limited to the address the
-// host sees for this container and expires with the session. OpenSSH reads a
-// trailing Z as UTC, so the expiry does not depend on the timezone of the
-// container or of the host.
-func knockFallbackKeyLine(id string, key ssh.PublicKey, expiry time.Time, source net.IP) string {
+// host sees for this container and expires with the session.
+func knockFallbackKeyLine(id string, key ssh.PublicKey, expires string, source net.IP) string {
 	restriction := ""
 	if source != nil && !source.IsUnspecified() {
 		restriction = `from="` + source.String() + `",`
 	}
-	expires := expiry.UTC().Format("20060102150405") + "Z"
 	return fmt.Sprintf("restrict,pty,%sexpiry-time=\"%s\" %s knock:%s",
 		restriction, expires, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), id)
+}
+
+// OpenSSH reads the expiry time in the system time zone of the host, unless
+// the value carries the Z suffix, which only OpenSSH 9.2 and newer accept. A
+// host that runs an older service drops the whole entry, so the application
+// reads the host clock and uses the format that host understands.
+var knockOpenSSHVersion = regexp.MustCompile(`OpenSSH_(\d+)\.(\d+)`)
+
+// knockFallbackUTCExpiry reports whether the host SSH service accepts an
+// expiry time in UTC.
+func knockFallbackUTCExpiry(serverVersion string) bool {
+	match := knockOpenSSHVersion.FindStringSubmatch(serverVersion)
+	if match == nil {
+		return true
+	}
+	major, _ := strconv.Atoi(match[1])
+	minor, _ := strconv.Atoi(match[2])
+	return major > 9 || (major == 9 && minor >= 2)
+}
+
+// knockFallbackExpiry returns the expiry in the format the host SSH service
+// understands.
+func knockFallbackExpiry(ctx context.Context, host *knockFallbackHost, expiry time.Time) (string, error) {
+	if knockFallbackUTCExpiry(host.serverVersion) {
+		return expiry.UTC().Format("20060102150405") + "Z", nil
+	}
+	epoch, offset, err := knockFallbackHostClock(ctx, host)
+	if err != nil {
+		return "", err
+	}
+	remaining := int64(expiry.Sub(time.Now().UTC()).Seconds())
+	local := time.Unix(epoch+remaining, 0).UTC().Add(time.Duration(offset) * time.Second)
+	return local.Format("20060102150405"), nil
+}
+
+// knockFallbackHostClock reads the host clock and its time zone offset.
+func knockFallbackHostClock(ctx context.Context, host *knockFallbackHost) (int64, int, error) {
+	output, err := knockFallbackRunScriptOutput(ctx, host, `printf '%s %s\n' "$(date +%s)" "$(date +%z)"`)
+	if err != nil {
+		return 0, 0, errors.New("cannot read the host clock")
+	}
+	fields := strings.Fields(output)
+	if len(fields) != 2 {
+		return 0, 0, errors.New("the host did not report its clock")
+	}
+	epoch, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return 0, 0, errors.New("the host reported an invalid clock")
+	}
+	offset, err := knockFallbackTimeZone(fields[1])
+	if err != nil {
+		return 0, 0, err
+	}
+	return epoch, offset, nil
+}
+
+// knockFallbackTimeZone converts a "+0800" style offset into seconds.
+func knockFallbackTimeZone(value string) (int, error) {
+	if len(value) != 5 || (value[0] != '+' && value[0] != '-') {
+		return 0, errors.New("the host reported an invalid time zone")
+	}
+	hours, err := strconv.Atoi(value[1:3])
+	if err != nil {
+		return 0, errors.New("the host reported an invalid time zone")
+	}
+	minutes, err := strconv.Atoi(value[3:5])
+	if err != nil {
+		return 0, errors.New("the host reported an invalid time zone")
+	}
+	offset := hours*3600 + minutes*60
+	if value[0] == '-' {
+		offset = -offset
+	}
+	return offset, nil
 }
 
 // knockFallbackKeyScript keeps every other entry and replaces only the line
@@ -126,14 +207,22 @@ func knockFallbackDial(ctx context.Context, target netip.AddrPort, account knock
 	if addr, ok := conn.LocalAddr().(*net.TCPAddr); ok {
 		source = addr.IP
 	}
-	return &knockFallbackHost{client: ssh.NewClient(client, channels, requests), conn: conn, source: source}, nil
+	return &knockFallbackHost{client: ssh.NewClient(client, channels, requests), conn: conn, source: source,
+		serverVersion: string(client.ServerVersion())}, nil
 }
 
 // knockFallbackRunScript runs a shell script on the host as the account.
 func knockFallbackRunScript(ctx context.Context, host *knockFallbackHost, script string) error {
+	_, err := knockFallbackRunScriptOutput(ctx, host, script)
+	return err
+}
+
+// knockFallbackRunScriptOutput runs a shell script on the host as the account
+// and returns what it printed.
+func knockFallbackRunScriptOutput(ctx context.Context, host *knockFallbackHost, script string) (string, error) {
 	session, err := host.client.NewSession()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer session.Close()
 	var output bytes.Buffer
@@ -144,9 +233,9 @@ func knockFallbackRunScript(ctx context.Context, host *knockFallbackHost, script
 	defer host.conn.SetDeadline(time.Time{})
 	if err := session.Run("sh -s"); err != nil {
 		if message := strings.TrimSpace(output.String()); message != "" {
-			return fmt.Errorf("host command failed: %s", message)
+			return "", fmt.Errorf("host command failed: %s", message)
 		}
-		return err
+		return "", err
 	}
-	return nil
+	return output.String(), nil
 }
