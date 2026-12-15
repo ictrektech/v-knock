@@ -2,31 +2,21 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$APP_DIR/VERSION"
-usage() { echo 'Usage: ictrek.app/scripts/update_version.sh [--package-only]'; }
+usage() { echo 'Usage: ictrek.app/scripts/update_version.sh [patch|minor|major]'; }
 [[ "${1:-}" != --help && "${1:-}" != -h ]] || { usage; exit 0; }
-[[ $# == 0 || ( $# == 1 && $1 == --package-only ) ]] || { usage >&2; exit 1; }
+[[ $# -le 1 ]] || { usage >&2; exit 1; }
+part="${1:-patch}"
+case "$part" in patch|minor|major) ;; *) usage >&2; exit 1 ;; esac
 ROOT="$(git -C "$APP_DIR" rev-parse --show-toplevel)"
 cd "$ROOT"
 [[ -z "$(git status --porcelain)" ]] || { echo 'Commit all code changes before releasing.' >&2; exit 1; }
 branch="$(git branch --show-current)"
 [[ -n "$branch" ]] || { echo 'Release requires a named branch.' >&2; exit 1; }
-current="$(tr -d '[:space:]' < "$VERSION_FILE")"
-current_core="${current%-vos.*}"
-[[ "$current_core" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid VERSION.' >&2; exit 1; }
-published=$(gh release view -R huluxiaohuowa/knock --json name --jq .name)
-[[ $published =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
-    { echo 'Could not resolve the latest Knock release version.' >&2; exit 1; }
-version=${published#v}
-IFS=. read -r new_major new_minor new_patch <<< "$version"
-IFS=. read -r major minor patch <<< "$current_core"
-if [[ "${1:-}" == --package-only ]]; then
-  # Reserve the final next patch for the matching upstream server release.
-  [[ "$version" == "$current" ]] || { echo 'Expected matching installed release and server version.' >&2; exit 1; }
-  version="$major.$minor.$((patch+1))-vos.1"
-elif [[ "$current" != "$version"-vos.* ]]; then
-(( new_major > major || (new_major == major && (new_minor > minor || (new_minor == minor && new_patch > patch))) )) ||
-    { echo 'The latest Knock version is already released by V-Knock or is older.' >&2; exit 1; }
-fi
+current="$(cat "$VERSION_FILE")"
+[[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid VERSION.' >&2; exit 1; }
+IFS=. read -r major minor patch <<< "$current"
+case "$part" in patch) patch=$((patch+1));; minor) minor=$((minor+1));patch=0;; major) major=$((major+1));minor=0;patch=0;; esac
+version="$major.$minor.$patch"
 tag="vos-v-knock-v$version"
 public="v$version"
 for candidate in "$tag" "$public"; do

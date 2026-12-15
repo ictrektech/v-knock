@@ -87,7 +87,7 @@ During a managed relay upgrade, each approved session keeps its assigned relay. 
 
 ### App and host agent updates
 
-Open **About** in the app header to see the installed V-Knock version and running image. Normal releases match the Knock server. For a packaging-only fix, use update_version.sh --package-only. It reuses the verified server-matched image and reserves the next final patch for the corresponding server release.
+Open **About** in the app header to see the installed V-Knock version and running image. V-Knock increments its own numeric x.y.z version with update_version.sh [patch|minor|major] (default patch). Packaging fixes use the same flow. Both architecture images must match each other in repository, image version and revision. The Knock server has an independent release cycle.
 
 After installing the V-Knock host installer for this version, the host checks for app image updates and switches its support agent after existing sessions finish. The VOS app UI can update separately while the host still carries the original SSH and VOS connections.
 

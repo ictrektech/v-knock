@@ -91,30 +91,29 @@ def encrypted_relay(required):
     return envelope
 
 
-def validate_image_pair(images, version):
+def validate_version(version):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+        raise SystemExit("Expected a numeric V-Knock version (x.y.z)")
+
+
+def validate_image_pair(images):
     amd_repo, amd_tag = images["V_KNOCK_AMD_CPU_IMAGE"].rsplit(":", 1)
     arm_repo, arm_tag = images["V_KNOCK_ARM_CPU_IMAGE"].rsplit(":", 1)
     if amd_repo != arm_repo:
         raise SystemExit("The architecture images must share one repository")
     amd = IMAGE_TAG.fullmatch(amd_tag)
     arm = IMAGE_TAG.fullmatch(arm_tag)
-    if not amd or not arm or amd.groups() != arm.groups():
+    if not amd_tag.startswith("amd_") or not arm_tag.startswith("arm_") or not amd or not arm or amd.groups() != arm.groups():
         raise SystemExit(f"Unexpected image tags {amd_tag} and {arm_tag}")
-    if amd.group(1) != version:
-        raise SystemExit(f"The image version {amd.group(1)} does not match the package {version}")
+    validate_version(amd.group(1))
 
 
 def build(output_dir, version, images, relay):
     source = Path(__file__).resolve().parents[1] / "src"
-    image_version = version
-    revision = re.fullmatch(r"(\d+\.\d+)\.([1-9]\d*)-vos\.1", version)
-    if revision:
-        image_version = f"{revision[1]}.{int(revision[2]) - 1}"
-    elif not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise SystemExit("Invalid package version")
+    validate_version(version)
     if set(images) != set(SHEETS) or any(not IMAGE.fullmatch(image) for image in images.values()):
         raise SystemExit("Invalid or missing full registry image paths")
-    validate_image_pair(images, image_version)
+    validate_image_pair(images)
     control_url = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_URL", "")
     control_ip = os.environ.get("KNOCK_BOOTSTRAP_CONTROL_IP", "")
     if control_url:
@@ -186,6 +185,7 @@ def main():
     cli.add_argument("--dev-arm-image")
     cli.add_argument("--require-encrypted-relay", action="store_true")
     args = cli.parse_args()
+    validate_version(args.version)
     if bool(args.dev_amd_image) != bool(args.dev_arm_image):
         cli.error("provide both development image locations or neither")
     images = (dict(zip(SHEETS, (args.dev_amd_image, args.dev_arm_image)))
