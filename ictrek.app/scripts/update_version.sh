@@ -2,21 +2,17 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$APP_DIR/VERSION"
-usage() { echo 'Usage: ictrek.app/scripts/update_version.sh [patch|minor|major]'; }
+usage() { echo 'Usage: ictrek.app/scripts/update_version.sh [--package-only]'; }
 [[ "${1:-}" != --help && "${1:-}" != -h ]] || { usage; exit 0; }
-[[ $# -le 1 ]] || { usage >&2; exit 1; }
-part="${1:-patch}"
-case "$part" in patch|minor|major) ;; *) usage >&2; exit 1 ;; esac
+[[ $# == 0 || ( $# == 1 && $1 == --package-only ) ]] || { usage >&2; exit 1; }
 ROOT="$(git -C "$APP_DIR" rev-parse --show-toplevel)"
 cd "$ROOT"
 [[ -z "$(git status --porcelain)" ]] || { echo 'Commit all code changes before releasing.' >&2; exit 1; }
 branch="$(git branch --show-current)"
 [[ -n "$branch" ]] || { echo 'Release requires a named branch.' >&2; exit 1; }
 current="$(cat "$VERSION_FILE")"
-[[ "$current" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid VERSION.' >&2; exit 1; }
-IFS=. read -r major minor patch <<< "$current"
-case "$part" in patch) patch=$((patch+1));; minor) minor=$((minor+1));patch=0;; major) major=$((major+1));minor=0;patch=0;; esac
-version="$major.$minor.$patch"
+published=$(gh release view -R huluxiaohuowa/knock --json tagName --jq .tagName)
+version=$(python3 -B "$APP_DIR/scripts/knock_version.py" "$current" "$published")
 tag="vos-v-knock-v$version"
 public="v$version"
 for candidate in "$tag" "$public"; do
