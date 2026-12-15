@@ -29,16 +29,31 @@ x-v-knock: &v-knock
       # Reject read-only mounts and an unmounted /share on the root filesystem.
       awk '$$5 == "/state" && $$6 ~ /^rw(,|$$)/ && $$4 !~ /^\/share\// {ok=1} END {exit !ok}' /proc/self/mountinfo || fail
       test -w /state || fail
-      # Keep the witness outside user data. Never initialize a replacement directory.
-      test ! -L /state/.vos-volume-id || fail
-      if test -f /vos-check/id; then
-        test -s /vos-check/id && test -f /state/.vos-volume-id && test "$$(cat /vos-check/id)" = "$$(cat /state/.vos-volume-id)" || fail
+      marker=/state/.vos-volume-id
+      witness=/vos-check/id
+      valid() {
+        test -f "$$1" && test ! -L "$$1" &&
+          awk 'NR != 1 || length != 36 || !/^[0-9a-f-]+$$/ || split($$0,a,"-") != 5 || length(a[1]) != 8 || length(a[2]) != 4 || length(a[3]) != 4 || length(a[4]) != 4 || length(a[5]) != 12 {exit 1} END {if (NR != 1) exit 1}' "$$1"
+      }
+      publish() (
+        tmp=$$(mktemp "$$1.tmp.XXXXXX") || exit 1
+        trap 'rm -f "$$tmp"' EXIT
+        printf '%s\n' "$$2" > "$$tmp" && valid "$$tmp" && mv -f "$$tmp" "$$1"
+      )
+      test ! -L "$$marker" && test ! -L "$$witness" || fail
+      if test -e "$$witness"; then
+        valid "$$marker" && valid "$$witness" && actual=$$(cat "$$marker") && saved=$$(cat "$$witness") && test "$$actual" = "$$saved" || fail
       else
-        if test ! -e /state/.vos-volume-id; then
-          (set -C; cat /proc/sys/kernel/random/uuid > /state/.vos-volume-id) || fail
+        if test -e "$$marker" && ! test -s "$$marker"; then
+          # Only an interrupted first start can be repaired without an existing identity.
+          test -f "$$marker" && entries=$$(ls -A /state) && test "$$entries" = .vos-volume-id || fail
         fi
-        test -s /state/.vos-volume-id || fail
-        cp /state/.vos-volume-id /vos-check/new && mv /vos-check/new /vos-check/id || fail
+        if ! test -s "$$marker"; then
+          # Bound the procfs read so low-memory kernels need no large contiguous allocation.
+          id=$$(dd if=/proc/sys/kernel/random/uuid bs=37 count=1 2>/dev/null) || fail
+          publish "$$marker" "$$id" || fail
+        fi
+        valid "$$marker" && id=$$(cat "$$marker") && publish "$$witness" "$$id" || fail
       fi
       exec "$$@"
     - storage-check
